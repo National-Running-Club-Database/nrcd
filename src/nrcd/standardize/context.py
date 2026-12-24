@@ -10,12 +10,14 @@ import datetime as dt
 from dataclasses import dataclass, field
 
 from nrcd.standardize.config import StandardizeConfig
-from nrcd.standardize.sport import is_cross_country, pipeline_kind
+from nrcd.standardize.sport import pipeline_kind
 from nrcd.standardize.units import (
     DistanceUnit,
     GradeInput,
     TemperatureUnit,
+    VenueAltitudeUnit,
     VenueElevationUnit,
+    validate_venue_altitude,
 )
 
 
@@ -66,21 +68,31 @@ class RaceContext:
     dew_point: float | None = None
     temp_unit: TemperatureUnit = "F"
 
-    # --- optional: course grade profile — XC and road (default %, not ft) ---
+    # --- optional: course grade profile — XC and road (default vertical feet) ---
     elevation_gain: float | None = None
-    """Average uphill grade (%); not meet altitude. Warns if set without elevation_loss."""
+    """Course elevation gain (feet by default); not meet altitude. Warns if set without elevation_loss."""
 
     elevation_loss: float | None = None
-    """Average downhill grade (%). Warns if set without elevation_gain."""
+    """Course elevation loss (feet by default). Warns if set without elevation_gain."""
 
-    grade_input: GradeInput = "percent"
+    grade_input: GradeInput = "feet"
     course_distance_m: float | None = None
+    uphill_distance_m: float | None = None
+    """Optional climb distance for grade%; otherwise rolling courses split by gain vs loss."""
+    downhill_distance_m: float | None = None
+    """Optional descent distance for grade%."""
 
-    # --- optional: meet altitude / venue elevation (default ft; Peronnet) ---
-    meet_elevation: float | None = None
+    # --- optional: meet altitude (default ft; Peronnet). Distinct from course gain/loss. ---
+    meet_altitude: float | None = None
     """Meet altitude in feet (NRCD column ``meet.altitude``). From city/state via USGS, not gain/loss."""
 
-    venue_elevation_unit: VenueElevationUnit = "ft"
+    venue_altitude_unit: VenueAltitudeUnit = "ft"
+
+    meet_elevation: float | None = None
+    """Legacy alias for :attr:`meet_altitude`."""
+
+    venue_elevation_unit: VenueElevationUnit | None = None
+    """Legacy alias for :attr:`venue_altitude_unit`."""
 
     # --- optional: XC distances ---
     reported_distance_m: float | None = None
@@ -156,25 +168,76 @@ class RaceContext:
     barometric_pressure_hpa: float | None = None
     """Deprecated alias for :attr:`barometric_pressure`."""
 
+    apply_weather: bool = True
+    apply_course_grade: bool = True
+    apply_meet_altitude_correction: bool = True
+
     config: StandardizeConfig = field(default_factory=StandardizeConfig)
+    _meet_altitude_sync: float | None = field(default=None, repr=False, compare=False)
+    _venue_unit_sync: str | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if (
+            self.meet_altitude is not None
+            and self.meet_elevation is not None
+            and self.meet_altitude != self.meet_elevation
+        ):
+            stale_alias = (
+                self._meet_altitude_sync is not None
+                and self.meet_elevation == self._meet_altitude_sync
+            )
+            if not stale_alias:
+                raise ValueError("pass meet_altitude or meet_elevation, not both")
+        elif self.meet_altitude is None:
+            self.meet_altitude = self.meet_elevation
+        self.meet_elevation = self.meet_altitude
+        self._meet_altitude_sync = self.meet_altitude
+
+        if (
+            self.venue_elevation_unit is not None
+            and self.venue_altitude_unit != self.venue_elevation_unit
+        ):
+            stale_alias = (
+                self._venue_unit_sync is not None
+                and self.venue_elevation_unit == self._venue_unit_sync
+            )
+            if self.venue_altitude_unit != "ft" and not stale_alias:
+                raise ValueError("pass venue_altitude_unit or venue_elevation_unit, not both")
+            if not stale_alias:
+                self.venue_altitude_unit = self.venue_elevation_unit
+        self.venue_elevation_unit = self.venue_altitude_unit
+        self._venue_unit_sync = self.venue_altitude_unit
+
+        if self.meet_altitude is not None:
+            validate_venue_altitude(
+                self.meet_altitude, self.venue_altitude_unit, warn_high_meters=False
+            )
 
     def pipeline(self) -> str:
         """``xc`` | ``track`` | ``road`` | ``other`` from ``sport_name``."""
         from nrcd.standardize.events import parse_event_distance_m
         from nrcd.standardize.units import parse_distance
 
+        kind = pipeline_kind(self.sport_name)
+        if isinstance(self, XCRaceContext) or kind == "xc":
+            return "xc"
+        if kind in ("track", "road"):
+            return kind
         has_distance = self.reported_distance_m is not None
         if not has_distance and self.reported_distance is not None:
-            has_distance = parse_distance(self.reported_distance, self.distance_unit) is not None
+            try:
+                has_distance = parse_distance(
+                    self.reported_distance, unit=self.distance_unit
+                ) is not None
+            except ValueError:
+                has_distance = False
         if not has_distance and self.event_name:
             has_distance = parse_event_distance_m(self.event_name) is not None
         if has_distance and (
-            is_cross_country(self.sport_name)
-            or self.reported_distance_m is not None
-            or self.reported_distance is not None
+            self.reported_distance_m is not None or self.reported_distance is not None
         ):
             return "xc"
-        return pipeline_kind(self.sport_name)
+        return kind
 
 
 @dataclass
@@ -191,7 +254,7 @@ class XCRaceContext(RaceContext):
         if self.reported_distance is not None:
             from nrcd.standardize.units import parse_distance
 
-            return parse_distance(self.reported_distance, self.distance_unit)
+            return parse_distance(self.reported_distance, unit=self.distance_unit)
         if self.event_name:
             from nrcd.standardize.events import parse_event_distance_m
 
@@ -201,4 +264,8 @@ class XCRaceContext(RaceContext):
     def actual_or_reported_m(self) -> float | None:
         if self.actual_distance_m is not None:
             return self.actual_distance_m
+        if self.actual_distance is not None:
+            from nrcd.standardize.units import parse_distance
+
+            return parse_distance(self.actual_distance, unit=self.distance_unit)
         return self.reported_or_event_m()

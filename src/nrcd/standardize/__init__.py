@@ -11,15 +11,16 @@ Quick reference
   same weather / grade / altitude as XC; distance from ``event_name``; no Riegel target step.
 
 **Outdoor track** — :func:`standardize_outdoor_track`:
-  ``event_name``; optional ``wind_mps`` on sprints; weather, grade, meet altitude.
+  ``event_name``; optional ``wind_mps`` on sprints; weather on mid-distance and
+  longer events; grade, meet altitude.
 
 **Indoor track** — :func:`standardize_indoor_track`:
-  ``event_name``; optional ``lap_length_m`` / ``banked``; no wind.
+  ``event_name``; optional ``lap_length_m`` / ``banked``; no wind; no weather.
 
 **Low-level** — :func:`standardize_result`: supply ``sport_name`` yourself.
 
-**Units (defaults):** temp/dew °F (`temp_unit="C"` ok); meet elevation ft
-(`venue_elevation_unit="m"` ok); grade gain/loss **%** (`grade_input="feet"` or `"m"` for vertical ft/m);
+**Units (defaults):** temp/dew °F (`temp_unit="C"` ok); meet altitude ft
+(`venue_altitude_unit="m"` ok); grade gain/loss **ft** (`grade_input="percent"` or `"m"` for % grade or meters);
 distances & lap m; wind m/s.
 
 Full tables: :data:`reference.PARAMETERS_DOC` or ``help(nrcd.standardize.reference)``.
@@ -102,10 +103,14 @@ from nrcd.standardize.track import (
     venue_reference_factor_table,
 )
 from nrcd.standardize.units import (
+    MAX_VENUE_ALTITUDE_M,
+    MIN_VENUE_ALTITUDE_M,
     DistanceUnit,
     GradeInput,
     TemperatureUnit,
+    VenueAltitudeUnit,
     VenueElevationUnit,
+    allocate_grade_runs_m,
     c_to_f,
     distance_to_meters,
     f_to_c,
@@ -116,6 +121,8 @@ from nrcd.standardize.units import (
     parse_distance,
     resolve_grade_percent,
     temperature_to_fahrenheit,
+    validate_venue_altitude,
+    venue_altitude_to_feet,
     venue_elevation_to_feet,
 )
 from nrcd.standardize.unstandardize import (
@@ -133,6 +140,8 @@ __all__ = [
     "TRACK_VENUE_REFERENCES",
     "DistanceUnit",
     "GradeInput",
+    "MAX_VENUE_ALTITUDE_M",
+    "MIN_VENUE_ALTITUDE_M",
     "PARAMETERS_DOC",
     "PARAMETER_SPECS",
     "ParameterSpec",
@@ -141,6 +150,7 @@ __all__ = [
     "StandardizeStep",
     "StandardizeConfig",
     "TemperatureUnit",
+    "VenueAltitudeUnit",
     "VenueElevationUnit",
     "XCRaceContext",
     "apply_course_grade_factor",
@@ -157,6 +167,7 @@ __all__ = [
     "elevation_factor",
     "f_to_c",
     "feet_to_meters",
+    "allocate_grade_runs_m",
     "format_time",
     "grade_percent_from_feet",
     "grade_percent_from_meters",
@@ -181,6 +192,8 @@ __all__ = [
     "resolve_venue_reference",
     "row_to_race_context",
     "temperature_to_fahrenheit",
+    "validate_venue_altitude",
+    "venue_altitude_to_feet",
     "venue_elevation_to_feet",
     "venue_reference_factor_table",
     "warn_one_sided_course_grade",

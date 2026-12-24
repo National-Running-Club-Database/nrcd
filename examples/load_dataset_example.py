@@ -13,6 +13,7 @@ DATA = ROOT / "data"
 
 from nrcd.data import meet_altitude_column, meet_altitude_ft_from_record
 from nrcd.standardize import parse_time, standardize_xc, xc_target_distance_m
+from nrcd.standardize.events import parse_event_distance_m
 
 XC_DISTANCE_M = {"M": 8000.0, "F": 6000.0}
 
@@ -23,7 +24,7 @@ def main() -> None:
     if missing:
         print("WARNING: NRCD Zenodo CSVs not found — this example cannot run.", file=sys.stderr)
         print("  The nrcd package does NOT require this dataset.", file=sys.stderr)
-        print("  Download: https://zenodo.org/records/20578527", file=sys.stderr)
+        print("  Download: https://zenodo.org/records/22077479", file=sys.stderr)
         print("  Requires: pip install \"nrcd[data]\"", file=sys.stderr)
         print("  Or run: python examples/compare_improvement.py", file=sys.stderr)
         sys.exit(1)
@@ -53,14 +54,16 @@ def main() -> None:
     ]
     cd = cd.iloc[0].to_dict() if len(cd) else {}
     raw = parse_time(row["result_time"])
-    d_reported = XC_DISTANCE_M.get(row["gender"], 8000.0)
+    d_reported = parse_event_distance_m(row.get("event_name")) or XC_DISTANCE_M.get(
+        row["gender"], 8000.0
+    )
     d_actual = cd.get("estimated_course_distance") or d_reported
     std = standardize_xc(
         raw, gender=row["gender"], reported_distance_m=d_reported, actual_distance_m=d_actual,
         target_distance_m=xc_target_distance_m(row["gender"]),
         temperature=cd.get("temperature"), dew_point=cd.get("dew_point"),
         elevation_gain=cd.get("elevation_gain"), elevation_loss=cd.get("elevation_loss"),
-        meet_elevation=meet_altitude_ft_from_record(row, cd),
+        meet_altitude=meet_altitude_ft_from_record(row, cd),
         barometric_pressure=cd.get("barometric_pressure") or cd.get("barometric_pressure_hpa"),
     )
     print(f"raw {raw:.1f}s  standardized {std:.1f}s")

@@ -11,6 +11,7 @@ from nrcd.standardize import (
     parse_time,
     peronnet_f_alt,
     standardize_result,
+    standardize_road,
     standardize_xc,
     temperature_to_fahrenheit,
     weather_factor,
@@ -41,7 +42,8 @@ def test_temperature_c_to_f_for_weather():
 
 def test_elevation_factor_percent_grade():
     assert elevation_factor(0, 0) == 1.0
-    assert elevation_factor(1, 1) == pytest.approx(1.04 * 0.9633)
+    assert elevation_factor(1, 1) == pytest.approx(1.0 / (1.04 * 0.9633))
+    assert elevation_factor(1, 1) < 1.0
 
 
 def test_grade_feet_to_percent():
@@ -49,7 +51,19 @@ def test_grade_feet_to_percent():
     assert gain == pytest.approx(1.524)
     assert loss == pytest.approx(1.524)
     g, l = resolve_grade_percent(400, 400, grade_input="feet", course_distance_m=8000)
-    assert elevation_factor(g, l) == elevation_factor(1.524, 1.524)
+    # Rolling course: 400 ft up and 400 ft down split the 8000 m run in half.
+    assert g == pytest.approx(3.048)
+    assert l == pytest.approx(3.048)
+    assert elevation_factor(g, l) == elevation_factor(3.048, 3.048)
+
+
+def test_explicit_uphill_distance_sets_grade():
+    g, l = resolve_grade_percent(
+        400, 400, grade_input="feet", course_distance_m=8000,
+        uphill_distance_m=2000, downhill_distance_m=2000,
+    )
+    assert g == pytest.approx(100.0 * 400 * 0.3048 / 2000)
+    assert l == pytest.approx(g)
 
 
 def test_grade_meters_to_percent():
@@ -57,7 +71,47 @@ def test_grade_meters_to_percent():
     assert gain == pytest.approx(1.5)
     assert loss == pytest.approx(1.5)
     g, l = resolve_grade_percent(120, 120, grade_input="m", course_distance_m=8000)
-    assert elevation_factor(g, l) == elevation_factor(1.5, 1.5)
+    assert g == pytest.approx(3.0)
+    assert l == pytest.approx(3.0)
+    assert elevation_factor(g, l) == elevation_factor(3.0, 3.0)
+
+
+def test_xc_length_then_target_riegel():
+    raw = 1500.0
+    std = standardize_xc(
+        raw,
+        gender="F",
+        reported_distance_m=5000,
+        actual_distance_m=5200,
+        target_distance_m=6000,
+        apply_weather=False,
+        apply_course_grade=False,
+        apply_meet_altitude_correction=False,
+    )
+    after_listed = raw * (5000 / 5200) ** 1.08
+    expected = after_listed * (6000 / 5000) ** 1.08
+    assert std == pytest.approx(expected)
+    assert std == pytest.approx(raw * (6000 / 5200) ** 1.08)
+
+
+def test_weather_factor_config_threshold_and_floor():
+    cfg = StandardizeConfig(heat_index_threshold_f=110)
+    raw = 1600.0
+    default = standardize_xc(
+        raw, gender="M", reported_distance_m=8000, temperature=72, dew_point=65,
+        apply_course_grade=False, apply_meet_altitude_correction=False,
+    )
+    raised = standardize_xc(
+        raw, gender="M", reported_distance_m=8000, temperature=72, dew_point=65,
+        apply_course_grade=False, apply_meet_altitude_correction=False, config=cfg,
+    )
+    assert raised > default
+    assert weather_factor(200, 150) > 0
+
+
+def test_parse_time_rejects_seconds_over_59():
+    with pytest.raises(ValueError, match="invalid time"):
+        parse_time("22:75")
 
 
 def test_standardize_xc_riegel_to_target():
@@ -82,6 +136,17 @@ def test_standardize_xc_riegel_to_target():
 def test_peronnet_high_altitude_f_alt_below_one():
     f = peronnet_f_alt(5000, 7000, "M")
     assert 0 < f < 1.0
+    assert peronnet_f_alt(21097.5, 5200, "M") < 1.0
+    assert peronnet_f_alt(42195.0, 5200, "M") < 1.0
+    marathon = standardize_xc(
+        3 * 3600,
+        gender="M",
+        reported_distance_m=42195,
+        meet_altitude=5200,
+        apply_weather=False,
+        apply_course_grade=False,
+    )
+    assert marathon < 3 * 3600
 
 
 def test_invalid_time_raises():
@@ -240,6 +305,21 @@ def test_invalid_gender_raises():
         standardize_xc("22:15", gender="Male", reported_distance="5k")
 
 
+def test_whitespace_gender_uses_women_tables():
+    kwargs = dict(
+        reported_distance_m=5000,
+        target_distance_m=6000,
+        apply_weather=False,
+        apply_course_grade=False,
+        apply_meet_altitude_correction=False,
+    )
+    spaced = standardize_xc(1500.0, gender=" F", **kwargs)
+    women = standardize_xc(1500.0, gender="F", **kwargs)
+    men = standardize_xc(1500.0, gender="M", **kwargs)
+    assert spaced == pytest.approx(women)
+    assert spaced != pytest.approx(men)
+
+
 def test_mixed_gender_raises_on_standardize_xc():
     with pytest.raises(ValueError, match="MIXED"):
         standardize_xc("22:15", gender="MIXED", reported_distance="5k")
@@ -250,6 +330,9 @@ def test_format_time_round_trip():
 
     assert format_time(1335.0) == "22:15.00"
     assert format_time(10.5) == "10.50"
+    assert format_time(59.996) == "1:00.00"
+    assert format_time(119.996) == "2:00.00"
+    assert format_time(3599.996) == "1:00:00.00"
 
 
 def test_format_time_invalid_returns_empty_string():
@@ -260,14 +343,14 @@ def test_format_time_invalid_returns_empty_string():
     assert format_time(float("inf")) == ""
 
 
-def test_meet_elevation_zero_sea_level():
+def test_meet_altitude_zero_sea_level():
     raw = 930.0
     std = standardize_result(
         raw,
         gender="M",
         event_name="5000m",
         sport_name="Outdoor Track",
-        meet_elevation=0,
+        meet_altitude=0,
     )
     assert std == pytest.approx(raw)
 
@@ -285,6 +368,49 @@ def test_standardize_seconds_xc_and_track():
         )
     )
     assert track > 0
+
+
+def test_standardize_seconds_disagreeing_times_warn():
+    from nrcd.standardize import RaceContext, standardize_seconds
+
+    ctx = RaceContext(
+        gender="M",
+        time_sec=100.0,
+        time_str="1:50",
+        sport_name="Cross Country",
+        reported_distance_m=5000,
+        apply_weather=False,
+        apply_course_grade=False,
+        apply_meet_altitude_correction=False,
+    )
+    with pytest.warns(UserWarning, match="disagree"):
+        std = standardize_seconds(ctx)
+    assert std == pytest.approx(100.0)
+
+
+def test_pipeline_invalid_reported_distance_does_not_raise():
+    from nrcd.standardize import RaceContext
+
+    ctx = RaceContext(gender="M", time_sec=100.0, reported_distance="nope")
+    assert ctx.pipeline() == "other"
+
+
+def test_generic_track_sport_applies_wind():
+    from nrcd.standardize import standardize_result
+
+    raw = 10.52
+    generic = standardize_result(
+        raw, gender="M", event_name="100m", sport_name="Track", wind_mps=2.0
+    )
+    outdoor = standardize_result(
+        raw, gender="M", event_name="100m", sport_name="Outdoor Track", wind_mps=2.0
+    )
+    indoor = standardize_result(
+        raw, gender="M", event_name="100m", sport_name="Indoor Track", wind_mps=2.0
+    )
+    assert generic == pytest.approx(outdoor)
+    assert indoor == pytest.approx(raw)
+    assert generic != pytest.approx(raw)
 
 
 def test_standardize_seconds_incomplete_raises():
@@ -316,3 +442,203 @@ def test_standardize_seconds_xc_race_context():
         XCRaceContext(time_str="22:15", gender="M", event_name="8000m")
     )
     assert std == pytest.approx(expected)
+
+
+def test_xc_race_context_reported_and_actual_distance_labels():
+    from nrcd.standardize import RaceContext, XCRaceContext, standardize_seconds, unstandardize_seconds
+
+    expected = standardize_xc(
+        "24:10",
+        gender="F",
+        reported_distance="6k",
+        actual_distance=6.2,
+        distance_unit="km",
+        target_distance_m=6000,
+        apply_weather=False,
+        apply_course_grade=False,
+        apply_meet_altitude_correction=False,
+    )
+    ctx = XCRaceContext(
+        time_str="24:10",
+        gender="F",
+        reported_distance="6k",
+        actual_distance=6.2,
+        distance_unit="km",
+        target_distance_m=6000,
+    )
+    assert ctx.pipeline() == "xc"
+    # RaceContext defaults leave weather/grade/altitude at 1.0 when omitted.
+    assert standardize_seconds(ctx) == pytest.approx(expected)
+    assert expected < parse_time("24:10")
+
+    road = RaceContext(
+        time_str="20:00",
+        gender="M",
+        sport_name="Road",
+        event_name="5k",
+        reported_distance="5k",
+    )
+    assert road.pipeline() == "road"
+    road_std = standardize_seconds(road)
+    assert road_std == pytest.approx(
+        standardize_road("20:00", gender="M", event_name="5k")
+    )
+
+    back = unstandardize_seconds(XCRaceContext(time_sec=expected, gender="F",
+        reported_distance="6k", actual_distance=6.2, distance_unit="km",
+        target_distance_m=6000))
+    assert back == pytest.approx(parse_time("24:10"), rel=1e-9)
+
+
+def test_xc_race_context_conflicting_distances_raise():
+    from nrcd.standardize import XCRaceContext, standardize_seconds
+
+    with pytest.raises(ValueError, match="reported_distance"):
+        standardize_seconds(
+            XCRaceContext(
+                time_sec=1600,
+                gender="M",
+                reported_distance_m=8000,
+                reported_distance="5k",
+            )
+        )
+
+
+def test_race_context_replace_meet_altitude():
+    from dataclasses import replace
+
+    from nrcd.standardize import RaceContext
+
+    ctx = RaceContext(gender="M", time_sec=1500, meet_altitude=100)
+    updated = replace(ctx, meet_altitude=200)
+    assert updated.meet_altitude == 200
+    assert updated.meet_elevation == 200
+
+
+def test_meet_altitude_earth_bounds():
+    from nrcd.standardize import RaceContext, standardize_seconds
+
+    standardize_xc(
+        1500,
+        gender="M",
+        reported_distance_m=5000,
+        meet_altitude=-430,
+        venue_altitude_unit="m",
+        apply_weather=False,
+        apply_course_grade=False,
+    )
+    with pytest.raises(ValueError, match="Earth"):
+        standardize_xc(
+            1500,
+            gender="M",
+            reported_distance_m=5000,
+            meet_altitude=9000,
+            venue_altitude_unit="m",
+            apply_weather=False,
+            apply_course_grade=False,
+        )
+    with pytest.raises(ValueError, match="Earth"):
+        RaceContext(gender="M", time_sec=1500, meet_altitude=-2000, venue_altitude_unit="m")
+    with pytest.raises(ValueError, match="Earth"):
+        peronnet_f_alt(5000, 40000, "M")
+    standardize_xc(
+        1500,
+        gender="M",
+        reported_distance_m=5000,
+        meet_altitude=29032,
+        apply_weather=False,
+        apply_course_grade=False,
+    )
+    with pytest.raises(ValueError, match="Earth"):
+        standardize_xc(
+            1500,
+            gender="M",
+            reported_distance_m=5000,
+            meet_altitude=30000,
+            apply_weather=False,
+            apply_course_grade=False,
+        )
+    with pytest.warns(UserWarning, match="unusually high"):
+        standardize_xc(
+            1500,
+            gender="M",
+            reported_distance_m=5000,
+            meet_altitude=5200,
+            venue_altitude_unit="m",
+            apply_weather=False,
+            apply_course_grade=False,
+        )
+    ctx = RaceContext(
+        gender="M",
+        time_sec=1500,
+        sport_name="Cross Country",
+        reported_distance_m=5000,
+        meet_altitude=5200,
+        venue_altitude_unit="m",
+        apply_weather=False,
+        apply_course_grade=False,
+    )
+    with pytest.warns(UserWarning, match="unusually high") as caught:
+        standardize_seconds(ctx)
+    assert len(caught) == 1
+
+
+def test_below_sea_level_altitude_is_applied():
+    raw = 1500.0
+    std = standardize_xc(
+        raw,
+        gender="M",
+        reported_distance_m=5000,
+        meet_altitude=-282,
+        apply_weather=False,
+        apply_course_grade=False,
+    )
+    assert std != pytest.approx(raw)
+    assert peronnet_f_alt(5000, -282, "M") != pytest.approx(1.0)
+
+
+def test_negative_or_nan_grade_raises():
+    with pytest.raises(ValueError, match="elevation_gain"):
+        standardize_xc(
+            1500,
+            gender="M",
+            reported_distance_m=5000,
+            elevation_gain=-20,
+            elevation_loss=20,
+            apply_weather=False,
+            apply_meet_altitude_correction=False,
+        )
+    with pytest.raises(ValueError, match="elevation_gain"):
+        standardize_xc(
+            1500,
+            gender="M",
+            reported_distance_m=5000,
+            elevation_gain=float("nan"),
+            elevation_loss=20,
+            apply_weather=False,
+            apply_meet_altitude_correction=False,
+        )
+
+
+def test_conflicting_xc_distance_fields_raise():
+    with pytest.raises(ValueError, match="reported_distance"):
+        standardize_xc(
+            1450,
+            gender="M",
+            reported_distance_m=5000,
+            reported_distance="8k",
+        )
+
+
+def test_race_context_can_disable_altitude():
+    from nrcd.standardize import RaceContext, standardize_seconds
+
+    ctx = RaceContext(
+        time_sec=1500,
+        gender="M",
+        sport_name="Road",
+        event_name="5k",
+        meet_altitude=5000,
+        apply_meet_altitude_correction=False,
+    )
+    assert standardize_seconds(ctx) == pytest.approx(1500.0)

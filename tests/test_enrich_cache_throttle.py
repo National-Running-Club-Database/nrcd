@@ -48,10 +48,12 @@ def test_throttle_waits(monkeypatch):
     assert time.monotonic() - t0 >= 0.04
 
 
-def test_fetch_weather_requires_key():
+def test_fetch_weather_requires_key(monkeypatch):
     from nrcd.enrich.weather import fetch_weather
     import datetime as dt
 
+    monkeypatch.delenv("NRCD_OPENWEATHER_API_KEY", raising=False)
+    monkeypatch.delenv("NRCD_TIMEZONE_API_KEY", raising=False)
     try:
         fetch_weather(
             "Boulder", "CO",

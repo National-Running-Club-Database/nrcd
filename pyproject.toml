@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.21.0"]
+requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -8,6 +8,7 @@ dynamic = ["version"]
 description = "Standardize cross country, track, and road-race times with NRCD formulas (weather, grade, altitude, distance, indoor track, and more)."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
   { name = "Jonathan A. Karr Jr", email = "jkarr@nd.edu" },
@@ -43,7 +44,7 @@ Homepage = "https://github.com/National-Running-Club-Database/nrcd"
 Repository = "https://github.com/National-Running-Club-Database/nrcd"
 Documentation = "https://github.com/National-Running-Club-Database/nrcd#readme"
 "Bug Tracker" = "https://github.com/National-Running-Club-Database/nrcd/issues"
-Dataset = "https://zenodo.org/records/20578527"
+Dataset = "https://zenodo.org/records/22077479"
 
 [tool.hatch.version]
 path = "src/nrcd/__init__.py"

@@ -31,12 +31,12 @@ def parse_time(time_str: str | float | int | None) -> float:
     try:
         if len(parts) == 3:
             h, m, sec = map(float, parts)
-            if h < 0 or m < 0 or sec < 0:
+            if h < 0 or m < 0 or sec < 0 or m >= 60 or sec >= 60:
                 raise ValueError
             return h * 3600.0 + m * 60.0 + sec
         if len(parts) == 2:
             m, sec = map(float, parts)
-            if m < 0 or sec < 0:
+            if m < 0 or sec < 0 or sec >= 60:
                 raise ValueError
             return m * 60.0 + sec
         if len(parts) == 1:
@@ -63,9 +63,10 @@ def format_time(seconds: float) -> str:
     """
     if not math.isfinite(seconds) or seconds < 0:
         return ""
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    sec = seconds % 60
+    total_cs = int(round(seconds * 100.0))
+    hours, rem = divmod(total_cs, 360_000)
+    minutes, cs = divmod(rem, 6_000)
+    sec = cs / 100.0
     if hours > 0:
         return f"{hours}:{minutes:02d}:{sec:05.2f}"
     if minutes > 0:

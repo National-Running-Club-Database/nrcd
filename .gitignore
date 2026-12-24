@@ -18,6 +18,9 @@ build/
 # Test / tooling
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # OS / editor
 .DS_Store

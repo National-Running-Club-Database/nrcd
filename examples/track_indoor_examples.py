@@ -85,7 +85,12 @@ def main() -> None:
     print("\nWind is ignored indoors (same time with wind_mps set)\n")
 
     calm = standardize_result(
-        raw, gender="M", event_name="200m", sport_name="Indoor Track", lap_length_m=200,
+        raw,
+        gender="M",
+        event_name="200m",
+        sport_name="Indoor Track",
+        lap_length_m=200,
+        banked=False,
     )
     with_wind = standardize_result(
         raw,
@@ -93,6 +98,7 @@ def main() -> None:
         event_name="200m",
         sport_name="Indoor Track",
         lap_length_m=200,
+        banked=False,
         wind_mps=2.0,
     )
     show("200m indoor — no wind", raw, calm)

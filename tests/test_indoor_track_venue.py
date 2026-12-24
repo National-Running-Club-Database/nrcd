@@ -27,8 +27,13 @@ def test_default_venue_reference_by_sport():
 def test_infer_indoor_track_type_ncaa_categories():
     assert infer_indoor_track_type(180, banked=False) == "undersized"
     assert infer_indoor_track_type(200, banked=False) == "flat"
+    assert infer_indoor_track_type(200, banked=None) is None
     assert infer_indoor_track_type(200, banked=True) == "banked_oversized"
+    assert infer_indoor_track_type(200.4, banked=False) == "flat"
+    assert infer_indoor_track_type(199.5, banked=True) == "banked_oversized"
     assert infer_indoor_track_type(220, banked=False) == "banked_oversized"
+    assert infer_indoor_track_type(200, banked=0.0) == "flat"
+    assert infer_indoor_track_type(200, banked=1.0) == "banked_oversized"
 
 
 def test_ncaa_tables_match_charts_men_200m():
@@ -59,6 +64,18 @@ def test_200m_flat_explicit_indoor_flat_reference():
         banked=False,
         venue_reference="indoor_flat",
     )
+    assert std == pytest.approx(raw)
+
+
+def test_200m_unknown_banking_skips_venue_factor():
+    raw = 22.97
+    with pytest.warns(UserWarning, match="banking is unknown"):
+        std = standardize_indoor_track(
+            raw,
+            gender="M",
+            event_name="200m",
+            lap_length_m=200,
+        )
     assert std == pytest.approx(raw)
 
 
@@ -147,16 +164,70 @@ def test_outdoor_400m_default_reference():
     assert std == pytest.approx(raw)
 
 
-def test_outdoor_400m_to_banked_reference():
+def test_outdoor_nonstandard_lap_skips_indoor_ncaa_charts():
     raw = 10.52
+    with pytest.warns(UserWarning, match="Outdoor lap_length_m"):
+        std = standardize_outdoor_track(
+            raw,
+            gender="M",
+            event_name="100m",
+            lap_length_m=200,
+        )
+    assert std == pytest.approx(raw)
+
+
+def test_outdoor_400m_to_banked_reference():
+    raw = 22.97
     std = standardize_outdoor_track(
         raw,
         gender="M",
-        event_name="100m",
+        event_name="200m",
         lap_length_m=400,
         venue_reference="banked_oversized",
     )
     assert std == pytest.approx(raw * 0.9824, rel=1e-3)
+
+
+def test_events_shorter_than_200m_skip_ncaa_charts():
+    raw = 10.52
+    with pytest.warns(UserWarning, match="NCAA venue charts start at 200 m"):
+        std = standardize_outdoor_track(
+            raw,
+            gender="M",
+            event_name="100m",
+            lap_length_m=400,
+            venue_reference="banked_oversized",
+        )
+    assert std == pytest.approx(raw)
+    with pytest.warns(UserWarning, match="NCAA venue charts start at 200 m"):
+        indoor = standardize_indoor_track(
+            8.50,
+            gender="M",
+            event_name="60m Hurdles",
+            lap_length_m=200,
+            banked=False,
+        )
+    assert indoor == pytest.approx(8.50)
+
+
+def test_short_lap_length_converts_to_indoor_oval():
+    raw = 22.97
+    with pytest.warns(UserWarning, match="lap_length_m"):
+        mixed = standardize_indoor_track(
+            raw,
+            gender="M",
+            event_name="200m",
+            lap_length_m=0.2,
+            banked=False,
+        )
+    explicit = standardize_indoor_track(
+        raw,
+        gender="M",
+        event_name="200m",
+        lap_length_m=200,
+        banked=False,
+    )
+    assert mixed == pytest.approx(explicit)
 
 
 def test_resolve_venue_reference_aliases():

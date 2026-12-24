@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 
 from nrcd.standardize.config import StandardizeConfig
 
@@ -34,7 +35,7 @@ def heat_slowdown_percent(
     threshold_f: float = _DEFAULT.heat_index_threshold_f,
     k: float = _DEFAULT.heat_k,
 ) -> float:
-    """Percent slowdown above threshold: k × (H − 100)²."""
+    """Percent slowdown above threshold: k × (H − threshold)²."""
     if heat_index_f <= threshold_f:
         return 0.0
     return k * (heat_index_f - threshold_f) ** 2
@@ -53,7 +54,25 @@ def weather_factor(
         return 1.0
     coeff = _DEFAULT.heat_k if k is None else k
     pct = heat_slowdown_percent(h, threshold_f=threshold_f, k=coeff)
-    return 1.0 - pct / 100.0
+    # Keep the multiplier positive so unstandardize can invert it.
+    return max(1.0 - pct / 100.0, 1e-6)
+
+
+def warn_incomplete_weather(
+    temperature: float | None,
+    dew_point: float | None,
+    *,
+    stacklevel: int = 3,
+) -> None:
+    """Warn when only one of temperature / dew point is set (weather step skipped)."""
+    t_set = temperature is not None
+    d_set = dew_point is not None
+    if t_set != d_set:
+        warnings.warn(
+            "Weather correction needs both temperature and dew_point; skipped.",
+            UserWarning,
+            stacklevel=stacklevel,
+        )
 
 
 def elevation_factor(
@@ -63,14 +82,23 @@ def elevation_factor(
     gain_base: float = _DEFAULT.elevation_gain_base,
     loss_base: float = _DEFAULT.elevation_loss_base,
 ) -> float:
-    """Maurer (2018): f = gain_base^g × loss_base^l with g, l in **percent grade**."""
+    """Maurer grade standardization multiplier from percent gain/loss.
+
+    Maurer (2018) hill-time factor is ``gain_base^g × loss_base^l`` (``> 1`` on
+    a net-harder course). This helper returns the reciprocal used by the
+    pipelines, so multiplying a race time by the result maps hills onto a flat
+    reference: equal gain and loss yields a **faster** adjusted time.
+    """
     g = 0.0 if gain_pct is None else float(gain_pct)
-    l = 0.0 if loss_pct is None else float(loss_pct)
-    if not math.isfinite(g):
-        g = 0.0
-    if not math.isfinite(l):
-        l = 0.0
-    return (gain_base**g) * (loss_base**l)
+    loss = 0.0 if loss_pct is None else float(loss_pct)
+    if not math.isfinite(g) or g < 0:
+        raise ValueError(f"invalid gain percent {gain_pct!r}: use a non-negative finite grade")
+    if not math.isfinite(loss) or loss < 0:
+        raise ValueError(f"invalid loss percent {loss_pct!r}: use a non-negative finite grade")
+    hill = (gain_base**g) * (loss_base**loss)
+    if hill == 0.0 or not math.isfinite(hill):
+        return 1.0
+    return 1.0 / hill
 
 
 def riegel_convert(

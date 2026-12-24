@@ -10,6 +10,7 @@ from nrcd.enrich.config import EnrichConfig, api_keys_from_env
 from nrcd.enrich.geocode import build_geocode_query
 from nrcd.enrich.weather import WeatherData, fetch_weather
 from nrcd.standardize.context import RaceContext
+from nrcd.standardize.units import f_to_c
 
 
 def _has_geocode_location(ctx: RaceContext, cfg: EnrichConfig) -> bool:
@@ -40,7 +41,7 @@ def enrich_race_context(
 ) -> RaceContext:
     """Fill meet altitude and weather from location (+ date/time).
 
-    **Meet altitude** (``meet_elevation``, feet): geocode via ``city``/``state``,
+    **Meet altitude** (``meet_altitude``, feet): geocode via ``city``/``state``,
     ``city``/``country``, ``geocode_query``, or ``latitude``/``longitude`` + USGS EPQS.
 
     **Weather + AQI:** same location fields plus ``event_date``, ``event_time``, and API keys.
@@ -93,7 +94,7 @@ def enrich_race_context_result(
     tz_name = getattr(ctx, "timezone_name", None)
     updates: dict = {}
 
-    if fetch_altitude and ctx.meet_elevation is None:
+    if fetch_altitude and ctx.meet_altitude is None:
         if lat is None or lon is None:
             if not _has_geocode_location(ctx, cfg):
                 raise ValueError(
@@ -112,6 +113,7 @@ def enrich_race_context_result(
             usage=call_usage,
         )
         if alt_ft is not None:
+            updates["meet_altitude"] = float(alt_ft)
             updates["meet_elevation"] = float(alt_ft)
 
     event_date = getattr(ctx, "event_date", None)
@@ -176,9 +178,19 @@ def _apply_weather(updates: dict, wx: WeatherData, ctx: RaceContext) -> None:
         "aqi_nh3": "aqi_nh3",
         "barometric_pressure": "barometric_pressure",
     }
+    temp_fields = {"temperature", "dew_point", "real_feel"}
+    has_local_temp = ctx.temperature is not None or ctx.dew_point is not None
+    wrote_temp = False
     for src, attr in mapping.items():
         if getattr(ctx, attr, None) is not None:
             continue
         val = getattr(wx, src, None)
-        if val is not None:
-            updates[attr] = val
+        if val is None:
+            continue
+        if attr in temp_fields and has_local_temp and ctx.temp_unit == "C":
+            val = f_to_c(float(val))
+        updates[attr] = val
+        if attr in temp_fields:
+            wrote_temp = True
+    if wrote_temp and not has_local_temp and ctx.temp_unit != "F":
+        updates["temp_unit"] = "F"

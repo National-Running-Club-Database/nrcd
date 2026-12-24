@@ -11,9 +11,15 @@ import pytest
 
 def test_top_level_exports():
     import nrcd
+    import nrcd.enrich as enrich
+    import nrcd.standardize as standardize
 
     for name in nrcd.__all__:
         assert hasattr(nrcd, name)
+    for name in enrich.__all__:
+        assert hasattr(enrich, name)
+    for name in standardize.__all__:
+        assert hasattr(standardize, name)
 
 
 def test_format_time_not_on_top_level():
@@ -63,9 +69,15 @@ def test_wheel_includes_package_code(tmp_path):
     )
     wheel = next(tmp_path.glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
-        py_files = [n for n in archive.namelist() if n.endswith(".py")]
+        names = archive.namelist()
+        py_files = [n for n in names if n.endswith(".py")]
+        metadata = archive.read(
+            next(n for n in names if n.endswith(".dist-info/METADATA"))
+        ).decode()
     assert any(n.startswith("nrcd/") for n in py_files)
     assert "nrcd/__init__.py" in py_files
+    assert any(n.endswith("licenses/LICENSE") or n.endswith("/LICENSE") for n in names)
+    assert "License-Expression: MIT" in metadata
 
 
 def test_data_import_without_pandas():

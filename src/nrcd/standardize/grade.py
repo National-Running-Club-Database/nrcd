@@ -46,23 +46,53 @@ def warn_one_sided_course_grade(
         )
 
 
+def _validate_grade_amount(value: float | None, *, field: str) -> None:
+    if value is None:
+        return
+    try:
+        amount = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"invalid {field} {value!r}: use a non-negative finite number") from exc
+    if not math.isfinite(amount) or amount < 0:
+        raise ValueError(f"invalid {field} {value!r}: use a non-negative finite number")
+
+
 def course_grade_factor(
     elevation_gain: float | None,
     elevation_loss: float | None,
     *,
     course_distance_m: float,
-    grade_input: GradeInput = "percent",
+    grade_input: GradeInput = "feet",
     config: StandardizeConfig | None = None,
+    uphill_distance_m: float | None = None,
+    downhill_distance_m: float | None = None,
 ) -> float:
-    """Maurer grade multiplier for a course (1.0 when gain/loss omitted)."""
+    """Standardization multiplier for course grade (1.0 when gain/loss omitted).
+
+    Same value as :func:`elevation_factor` after converting gain/loss to percent
+    grade. Equal gain and loss (e.g. 20 ft / 20 ft) yields a factor ``< 1``, so
+    the adjusted time is faster.
+
+    Feet/meters gain and loss on a rolling course are converted with climb and
+    descent shares of the measured length (or explicit ``uphill_distance_m`` /
+    ``downhill_distance_m``), not diluted across the whole course.
+    """
     if elevation_gain is None and elevation_loss is None:
         return 1.0
+    _validate_grade_amount(elevation_gain, field="elevation_gain")
+    _validate_grade_amount(elevation_loss, field="elevation_loss")
+    if not math.isfinite(course_distance_m) or course_distance_m <= 0:
+        raise ValueError(
+            f"invalid course_distance_m {course_distance_m!r}: must be a positive finite distance"
+        )
     cfg = config or StandardizeConfig()
     gain_pct, loss_pct = resolve_grade_percent(
         elevation_gain,
         elevation_loss,
         grade_input=grade_input,
         course_distance_m=course_distance_m,
+        uphill_distance_m=uphill_distance_m,
+        downhill_distance_m=downhill_distance_m,
     )
     if gain_pct is None and loss_pct is None:
         return 1.0
@@ -80,15 +110,23 @@ def apply_course_grade_factor(
     elevation_loss: float | None,
     *,
     course_distance_m: float,
-    grade_input: GradeInput = "percent",
+    grade_input: GradeInput = "feet",
     config: StandardizeConfig | None = None,
     warn_one_sided: bool = True,
+    uphill_distance_m: float | None = None,
+    downhill_distance_m: float | None = None,
 ) -> float:
-    """Maurer grade factor for XC and road (percent grade by default)."""
+    """Apply the course-grade standardization factor (XC and road).
+
+    Hilly courses produce a **faster** adjusted time, matching weather and
+    altitude corrections (harder conditions → faster std).
+    """
     if not math.isfinite(time_sec):
         return time_sec
     if elevation_gain is None and elevation_loss is None:
         return time_sec
+    _validate_grade_amount(elevation_gain, field="elevation_gain")
+    _validate_grade_amount(elevation_loss, field="elevation_loss")
     if warn_one_sided:
         warn_one_sided_course_grade(elevation_gain, elevation_loss, stacklevel=3)
     f = course_grade_factor(
@@ -97,5 +135,7 @@ def apply_course_grade_factor(
         course_distance_m=course_distance_m,
         grade_input=grade_input,
         config=config,
+        uphill_distance_m=uphill_distance_m,
+        downhill_distance_m=downhill_distance_m,
     )
     return time_sec * f

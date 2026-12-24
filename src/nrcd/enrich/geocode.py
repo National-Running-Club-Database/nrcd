@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import warnings
 from urllib.parse import quote
 
 from nrcd.enrich.api_usage import ApiUsage
 from nrcd.enrich.cache import geocode_cache_key, get_or_fetch
-from nrcd.enrich.config import EnrichConfig
+from nrcd.enrich.config import EnrichConfig, api_keys_from_env
 from nrcd.enrich.http import get_with_retries
 from nrcd.enrich.throttle import wait_for_provider
 
@@ -53,9 +54,19 @@ def _geocode_http(
     url = f"https://api.openweathermap.org/geo/1.0/direct?q={q}&limit=1&appid={api_key}"
     response = get_with_retries(url, timeout=cfg.http_timeout_sec, retries=cfg.http_retries)
     if response.status_code != 200:
+        warnings.warn(
+            f"OpenWeather geocode failed: HTTP {response.status_code}",
+            UserWarning,
+            stacklevel=3,
+        )
         return None
     data = response.json()
     if not data:
+        warnings.warn(
+            f"OpenWeather geocode returned no match for {query!r}.",
+            UserWarning,
+            stacklevel=3,
+        )
         return None
     return float(data[0]["lat"]), float(data[0]["lon"])
 
@@ -72,7 +83,7 @@ def geocode_location(
     usage: ApiUsage | None = None,
 ) -> tuple[float, float] | None:
     """Return (lat, lon) from OpenWeather geocoding, or None. Requires API key."""
-    cfg = config or EnrichConfig()
+    cfg = config or api_keys_from_env()
     key = api_key or cfg.openweather_api_key
     if not key:
         raise ValueError(

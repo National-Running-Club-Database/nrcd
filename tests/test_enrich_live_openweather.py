@@ -100,9 +100,9 @@ def test_live_enrich_race_context_altitude(ow_key: str):
         fetch_altitude=True,
         fetch_weather_fields=False,
     )
-    if result.context.meet_elevation is None:
-        pytest.skip("enrich_race_context did not resolve meet_elevation")
-    assert result.context.meet_elevation > 0
+    if result.context.meet_altitude is None:
+        pytest.skip("enrich_race_context did not resolve meet_altitude")
+    assert result.context.meet_altitude > 0
     assert result.api_usage.openweather_geocode >= 1
     assert result.api_usage.usgs_epqs >= 1
 

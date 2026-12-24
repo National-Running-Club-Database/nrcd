@@ -11,7 +11,7 @@ def main() -> None:
         reported_distance="5k",
         temperature=72,
         dew_point=65,
-        meet_elevation=1200,
+        meet_altitude=1200,
         target_distance_m=8000,  # 8000m
     )
     print(f"XC 5K standardized for 8000m: {format_time(xc_std)}")

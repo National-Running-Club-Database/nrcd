@@ -27,9 +27,9 @@ def test_unstandardize_xc_roundtrip_mild_conditions():
         target_distance_m=8000,
         temperature=55,
         dew_point=48,
-        elevation_gain=1.0,
-        elevation_loss=1.0,
-        meet_elevation=200,
+        elevation_gain=80,
+        elevation_loss=80,
+        meet_altitude=200,
     )
     std = standardize_xc(raw, **kwargs)
     back = unstandardize_xc(std, **kwargs)
@@ -67,9 +67,9 @@ def test_unstandardize_road_roundtrip():
         event_name="Half Marathon",
         temperature=60,
         dew_point=50,
-        elevation_gain=1.5,
-        elevation_loss=1.5,
-        meet_elevation=1500,
+        elevation_gain=250,
+        elevation_loss=250,
+        meet_altitude=1500,
     )
     std = standardize_road(raw, **kwargs)
     back = unstandardize_road(std, **kwargs)
@@ -86,6 +86,10 @@ def test_unstandardize_outdoor_track_wind_roundtrip():
     std = standardize_outdoor_track(raw, **kwargs)
     back = unstandardize_outdoor_track(std, **kwargs)
     assert back == pytest.approx(raw, rel=1e-9)
+
+    head_kwargs = dict(kwargs, wind_mps=-1.5)
+    std_head = standardize_outdoor_track(raw, **head_kwargs)
+    assert unstandardize_outdoor_track(std_head, **head_kwargs) == pytest.approx(raw, rel=1e-9)
 
 
 def test_unstandardize_indoor_track_venue_roundtrip():
@@ -137,9 +141,9 @@ def test_unstandardize_seconds_from_race_context():
         reported_distance="8k",
         temperature=72,
         dew_point=65,
-        elevation_gain=2.5,
-        elevation_loss=2.5,
-        meet_elevation=5200,
+        elevation_gain=400,
+        elevation_loss=400,
+        meet_altitude=5200,
         target_distance_m=8000,
     )
     std = standardize_seconds(ctx)

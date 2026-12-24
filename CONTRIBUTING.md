@@ -58,4 +58,8 @@ Use [GitHub Issues](https://github.com/National-Running-Club-Database/nrcd/issue
 
 ## Citation
 
-If you use this software in research, please cite the NRCD paper (see [README.md](README.md) and [CITATION.cff](CITATION.cff)).
+If you use this software in research, please cite the NRCD paper. If you use the Zenodo dataset, also cite the dataset (see [README.md](README.md) and [CITATION.cff](CITATION.cff)).
+
+## License
+
+Contributions are accepted under the repository license, the [MIT License](LICENSE) (SPDX: `MIT`).

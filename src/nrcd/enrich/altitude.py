@@ -1,19 +1,21 @@
 """Meet **altitude** (venue elevation) from city/region geocoding.
 
 OpenWeather geocodes the location → lat/lon. Terrain **altitude in feet** comes from
-USGS EPQS (US-focused; set ``meet_elevation`` manually for reliable non-US venues).
+USGS EPQS (US-focused; set ``meet_altitude`` manually for reliable non-US venues).
 """
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 from nrcd.enrich.api_usage import ApiUsage
 from nrcd.enrich.cache import altitude_cache_key, get_or_fetch
-from nrcd.enrich.config import EnrichConfig
+from nrcd.enrich.config import EnrichConfig, api_keys_from_env
 from nrcd.enrich.geocode import build_geocode_query, geocode_location
 from nrcd.enrich.http import get_with_retries
 from nrcd.enrich.throttle import wait_for_provider
+from nrcd.standardize.units import venue_altitude_to_feet
 
 
 @dataclass(frozen=True)
@@ -43,14 +45,27 @@ def _altitude_from_coords(
         "https://epqs.nationalmap.gov/v1/json"
         f"?x={lon}&y={lat}&units=Feet&includeDate=false"
     )
-    response = get_with_retries(url, timeout=10.0, retries=cfg.http_retries)
+    response = get_with_retries(url, timeout=cfg.http_timeout_sec, retries=cfg.http_retries)
     response.raise_for_status()
     data = response.json()
     value = data.get("value")
     if value is None:
+        warnings.warn(
+            "USGS altitude lookup returned no elevation.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return None
+    altitude_ft = venue_altitude_to_feet(float(value), "ft")
+    if altitude_ft is None:
+        warnings.warn(
+            f"USGS altitude lookup returned an implausible elevation {value!r}.",
+            UserWarning,
+            stacklevel=3,
+        )
         return None
     return AltitudeResult(
-        altitude_ft=int(round(float(value))),
+        altitude_ft=int(round(altitude_ft)),
         lat=lat,
         lon=lon,
         city=city,
@@ -100,7 +115,7 @@ def lookup_altitude_detail(
     geocode_query: str | None = None,
     usage: ApiUsage | None = None,
 ) -> AltitudeResult | None:
-    cfg = config or EnrichConfig()
+    cfg = config or api_keys_from_env()
     if openweather_api_key:
         cfg = EnrichConfig(
             openweather_api_key=openweather_api_key,
@@ -119,8 +134,16 @@ def lookup_altitude_detail(
         )
     city = (city or "").strip()
     state = (state or "").strip()
+    cache_on = cfg.cache_enabled if use_cache is None else use_cache
     if lat is not None and lon is not None:
-        return _altitude_from_coords(lat, lon, city, state, cfg=cfg, usage=usage)
+        cache_key = f"altitude:coords:{float(lat):.5f},{float(lon):.5f}"
+
+        def fetch_coords():
+            return _altitude_from_coords(lat, lon, city, state, cfg=cfg, usage=usage)
+
+        return get_or_fetch(
+            cache_key, fetch_coords, ttl_sec=cfg.altitude_ttl_sec, enabled=cache_on
+        )
 
     if not build_geocode_query(
         city=city,
@@ -132,7 +155,6 @@ def lookup_altitude_detail(
         return None
 
     country_for_cache = (country or cfg.geocode_country_suffix or "US").upper()
-    cache_on = cfg.cache_enabled if use_cache is None else use_cache
     cache_key = altitude_cache_key(
         city,
         state,

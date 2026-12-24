@@ -24,6 +24,7 @@ def test_required_for_sport_helpers():
 
 def test_wind_gated_by_outdoor_track_sport():
     assert applies_wind_conversion("100m", "Outdoor Track")
+    assert applies_wind_conversion("100m", "Track")
     assert not applies_wind_conversion("100m", "Indoor Track")
     assert not applies_wind_conversion("100m", None)
 
@@ -75,15 +76,15 @@ def test_sport_entry_points_match_result():
 def test_standardize_road_matches_result():
     t = 3600.0
     road = standardize_road(
-        t, gender="M", event_name="5000m", elevation_gain=1.0, elevation_loss=1.0,
+        t, gender="M", event_name="5000m", elevation_gain=80, elevation_loss=80,
     )
     assert road == standardize_result(
         t,
         gender="M",
         event_name="5000m",
         sport_name="Road",
-        elevation_gain=1.0,
-        elevation_loss=1.0,
+        elevation_gain=80,
+        elevation_loss=80,
     )
 
 

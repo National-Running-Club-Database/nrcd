@@ -20,8 +20,7 @@ def main() -> None:
         reported_distance_m=8000,
         elevation_gain=400,
         elevation_loss=400,
-        grade_input="feet",
-        meet_elevation=5200,
+        meet_altitude=5200,
         target_distance_m=8000,
         temperature=55,
         dew_point=48,
@@ -38,7 +37,7 @@ def main() -> None:
     upcoming_flat = {**race, "elevation_gain": 50, "elevation_loss": 50}
     show("Upcoming meet — flatter course", unstandardize_xc(std, **upcoming_flat))
 
-    upcoming_low = {**race, "meet_elevation": 500}
+    upcoming_low = {**race, "meet_altitude": 500}
     show("Upcoming meet — low altitude (500 ft)", unstandardize_xc(std, **upcoming_low))
 
     show("Round-trip (same meet as std)", unstandardize_xc(std, **race))

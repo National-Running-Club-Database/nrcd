@@ -82,6 +82,7 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
         "meters",
         "Measured course length; defaults to reported_distance_m.",
         ("xc",),
+        "Bare long-race values ≤ 100 may be read as km or miles when that matches the listed distance. Sprint and hurdle lengths such as 60 or 100 stay in meters.",
     ),
     ParameterSpec(
         "actual_distance",
@@ -125,7 +126,8 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
         "°F default (temp_unit)",
         "Air temperature for Hadley-style heat slowdown.",
         ("xc", "weather"),
-        "Both temperature and dew_point needed or weather step is skipped (factor 1.0).",
+        "Both temperature and dew_point needed or weather step is skipped (factor 1.0). "
+        "Applied on XC, road, and outdoor mid-distance+; skipped on indoor and outdoor sprints.",
     ),
     ParameterSpec(
         "dew_point",
@@ -144,25 +146,27 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
     ParameterSpec(
         "elevation_gain",
         "optional",
-        "percent grade default",
-        "Maurer uphill exponent base^g. XC and road. Not meet altitude; use grade_input for ft or m.",
+        "feet default",
+        "Course elevation gain. XC and road. Not meet altitude; use grade_input for percent or m.",
         ("xc", "road"),
         "UserWarning if only gain is set (implies all-uphill course).",
     ),
     ParameterSpec(
         "elevation_loss",
         "optional",
-        "percent grade default",
-        "Maurer downhill exponent. XC and road.",
+        "feet default",
+        "Course elevation loss. XC and road.",
         ("xc", "road"),
     ),
     ParameterSpec(
         "grade_input",
         "optional",
         '"percent" | "feet" | "m"',
-        "How to interpret elevation_gain / elevation_loss.",
+        "How to interpret elevation_gain / elevation_loss. Default feet.",
         ("xc", "road"),
-        "feet or m requires course_distance_m (or actual XC distance).",
+        "feet or m requires course_distance_m (or actual XC / event distance). "
+        "Rolling courses split that length by gain vs loss unless uphill_distance_m / "
+        "downhill_distance_m are set.",
     ),
     ParameterSpec(
         "course_distance_m",
@@ -173,10 +177,12 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
         "Required when grade_input is feet or m.",
     ),
     ParameterSpec(
-        "meet_elevation",
+        "meet_altitude",
         "optional",
-        "feet default (venue_elevation_unit)",
-        "Meet altitude (venue elevation) for Peronnet MAP(z) — not course gain/loss.",
+        "feet default (venue_altitude_unit)",
+        "Meet altitude for Peronnet MAP(z) — not course gain/loss. "
+        "Must lie on Earth's land surface: −450 m to 8,850 m "
+        "(Dead Sea shore through Everest). Out-of-range values raise.",
         ("altitude", "xc", "track", "road"),
     ),
     ParameterSpec(
@@ -185,14 +191,14 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
         "hPa",
         "Race-time pressure at start (NRCD course_details / OpenWeather timemachine); refines f_alt rho.",
         ("altitude", "xc", "track", "road"),
-        "Requires meet_elevation; ignored if elevation missing. When both set, refines rho only; "
-        "when only elevation, P_b^race = P_b(z). Pressure alone is never applied.",
+        "Requires meet_altitude; ignored if altitude missing. When both set, refines rho only; "
+        "when only altitude, P_b^race = P_b(z). Pressure alone is never applied.",
     ),
     ParameterSpec(
-        "venue_elevation_unit",
+        "venue_altitude_unit",
         "optional",
         '"ft" | "m"',
-        "Unit of meet_elevation. Default ft (NRCD meet.altitude).",
+        "Unit of meet_altitude. Default ft (NRCD meet.altitude).",
         ("altitude",),
     ),
     ParameterSpec(
@@ -201,7 +207,7 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
         "meters",
         "Indoor lap length — infers NCAA track type (undersized / flat / banked-oversized).",
         ("venue", "track"),
-        "< 200 m undersized; 200 m flat or banked; > 200 m oversized (NCAA reference). "
+        "Lap within 1 m of 200 m is flat or banked; shorter is undersized; longer is oversized. "
         "Outdoor 400 m lap → factor 1.0.",
     ),
     ParameterSpec(
@@ -333,9 +339,9 @@ OPTIONAL (step skipped if missing)
 ----------------------------------
   actual_distance_m     XC measured length (defaults to reported).
   temperature, dew_point  Both needed for weather; default unit °F (temp_unit="C" ok).
-  elevation_gain/loss   Course grade % (XC + road); warns if only gain or only loss.
-  meet_elevation        Meet altitude (venue); default unit feet — not gain/loss.
-  barometric_pressure    OpenWeather race-time pressure (hPa); only with meet_elevation (refines rho).
+  elevation_gain/loss   Course gain/loss in feet (XC + road); warns if only gain or only loss.
+  meet_altitude        Meet altitude (venue); default unit feet — not gain/loss.
+  barometric_pressure    OpenWeather race-time pressure (hPa); only with meet_altitude (refines rho).
   lap_length_m, banked, venue_reference  Indoor/outdoor NCAA track venue.
   wind_mps              Outdoor track sprints only.
   config                Override paper coefficients.
@@ -343,9 +349,11 @@ OPTIONAL (step skipped if missing)
 UNIT DEFAULTS (NRCD database)
 -----------------------------
   temperature, dew_point     °F  (heat index H = T + D, threshold 100°F)
-  meet_elevation             ft  (Peronnet; use venue_elevation_unit="m" if needed)
-  elevation_gain/loss        % grade  (grade_input="feet" or "m" for vertical ft/m)
-  distances, lap_length      m
+  meet_altitude             ft  (Peronnet; use venue_altitude_unit="m" if needed;
+                             Earth bounds −450 m to 8,850 m; meter values ≥ 3,000 m warn)
+  elevation_gain/loss        ft  (grade_input="percent" or "m" for % grade or meters)
+  distances, lap_length      m  (bare long-race lengths ≤ 100 may be km or miles;
+                             60 m / 200 m hurdles stay in meters)
   wind                       m/s  (positive = tailwind)
 
 StandardizeConfig coefficients
@@ -364,8 +372,8 @@ Entry points (NRCD sport names)
 -------------------------------
   standardize_xc              Cross Country — optional target_distance_m (Riegel)
   standardize_road            Road / marathon — weather, grade, altitude only
-  standardize_outdoor_track   Outdoor Track — wind (sprints), weather, grade, altitude
-  standardize_indoor_track    Indoor Track — venue lap/bank, weather, grade, altitude
+  standardize_outdoor_track   Outdoor Track — wind (sprints), weather (mid+), grade, altitude
+  standardize_indoor_track    Indoor Track — venue lap/bank, grade, altitude (no weather)
   standardize_result          Any sport_name string (advanced)
 
 API enrichment (nrcd.enrich — optional, pip install nrcd[apis])

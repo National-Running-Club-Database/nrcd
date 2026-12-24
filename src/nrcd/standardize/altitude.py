@@ -1,4 +1,4 @@
-"""Peronnet–Thibault altitude standardization (meet elevation in feet)."""
+"""Peronnet–Thibault altitude standardization (meet altitude in feet)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,16 @@ from collections.abc import Mapping
 from typing import Any
 
 from nrcd.standardize.events import applies_altitude_conversion, parse_event_distance_m
-from nrcd.standardize.units import VenueElevationUnit, venue_elevation_to_feet
+from nrcd.standardize.units import (
+    VenueAltitudeUnit,
+    validate_venue_altitude,
+    venue_altitude_to_feet,
+)
+from nrcd.standardize.validation import (
+    normalize_gender,
+    resolve_optional_alias,
+    resolve_unit_alias,
+)
 
 # Peronnet-Thibault (1989) + altitude extension (1991).
 _PERONNET_BMR = 1.2
@@ -25,7 +34,7 @@ _PERONNET_PARAMS = {
 
 
 def _peronnet_gender(gender: str) -> str:
-    return "F" if str(gender).upper() == "F" else "M"
+    return "F" if normalize_gender(gender) == "F" else "M"
 
 
 def _peronnet_barometric_pressure_torr(elevation_m: float) -> float:
@@ -49,7 +58,7 @@ def _peronnet_map_ratio(elevation_ft: float) -> float:
 
 
 def _peronnet_air_density(elevation_m: float) -> float:
-    pb = _peronnet_barometric_pressure_torr(max(elevation_m, 0.0))
+    pb = _peronnet_barometric_pressure_torr(elevation_m)
     return _PERONNET_RHO_SEA * (pb / 760.0)
 
 
@@ -139,6 +148,11 @@ def parse_barometric_pressure_hpa(pressure_hpa: float | None) -> float | None:
         return None
     if not math.isfinite(hpa) or hpa <= 0:
         return None
+    if hpa < 300.0 or hpa > 1100.0:
+        raise ValueError(
+            f"barometric_pressure {pressure_hpa!r} hPa is outside a plausible race range "
+            "(300 to 1100 hPa). Pass hectopascals, not inches of mercury."
+        )
     return hpa
 
 
@@ -151,29 +165,46 @@ def barometric_pressure_torr_from_hpa(pressure_hpa: float | None) -> float | Non
 
 
 def resolve_meet_altitude_inputs(
-    meet_elevation: float | None,
+    meet_altitude: float | None = None,
     barometric_pressure_hpa: float | None = None,
     *,
-    elevation_unit: VenueElevationUnit = "ft",
+    altitude_unit: VenueAltitudeUnit | None = None,
+    elevation_unit: VenueAltitudeUnit | None = None,
+    meet_elevation: float | None = None,
     warn_on_orphan_pressure: bool = True,
+    warn_high_meters: bool = True,
     stacklevel: int = 3,
 ) -> tuple[float | None, float | None]:
-    """Pair meet elevation (ft) with optional race-time pressure for Peronnet $f_{\\mathrm{alt}}$.
+    """Pair meet altitude (ft) with optional race-time pressure for Peronnet $f_{\\mathrm{alt}}$.
 
-    * **Both** — MAP from venue elevation; air density from race-time pressure when given.
-    * **Elevation only** — MAP from elevation; $\\rho$ from standard-atmosphere $P_b(z)$.
+    * **Both** — MAP from venue altitude; air density from race-time pressure when given.
+    * **Altitude only** — MAP from altitude; $\\rho$ from standard-atmosphere $P_b(z)$.
     * **Pressure only** — no correction (pressure is ignored; optional warning).
 
-    Meet elevation is required because chronic altitude (MAP) cannot be inferred from a
+    Meet altitude is required because chronic altitude (MAP) cannot be inferred from a
     single barometer reading at an unknown venue height.
     """
-    elev_ft = venue_elevation_to_feet(meet_elevation, elevation_unit)
+    meet_altitude = resolve_optional_alias(
+        meet_altitude,
+        meet_elevation,
+        primary_name="meet_altitude",
+        alias_name="meet_elevation",
+    )
+    unit = resolve_unit_alias(
+        altitude_unit,
+        elevation_unit,
+        default="ft",
+        primary_name="altitude_unit",
+        alias_name="elevation_unit",
+    )
+    validate_venue_altitude(meet_altitude, unit, warn_high_meters=warn_high_meters)  # type: ignore[arg-type]
+    elev_ft = venue_altitude_to_feet(meet_altitude, unit)  # type: ignore[arg-type]
     pb_hpa = parse_barometric_pressure_hpa(barometric_pressure_hpa)
     if elev_ft is None:
         if warn_on_orphan_pressure and pb_hpa is not None:
             warnings.warn(
-                "barometric_pressure ignored without meet_elevation: "
-                "altitude correction requires venue elevation (MAP); "
+                "barometric_pressure ignored without meet_altitude: "
+                "altitude correction requires venue altitude (MAP); "
                 "race-time pressure alone is not applied.",
                 UserWarning,
                 stacklevel=stacklevel,
@@ -191,16 +222,19 @@ def peronnet_f_alt(
 ) -> float:
     """Sea-level / altitude model time ratio (Peronnet 1989/1991).
 
-    MAP from meet elevation (Eq.~3 with $P_b(z)$); air density from race-time
-    ``barometric_pressure_torr`` when provided (requires valid meet elevation), else $P_b(z)$.
+    MAP from meet altitude (Eq.~3 with $P_b(z)$); air density from race-time
+    ``barometric_pressure_torr`` when provided (requires valid meet altitude), else $P_b(z)$.
     """
     if distance_m <= 0:
         return 1.0
-    z = venue_elevation_to_feet(elevation_ft, "ft")
+    if elevation_ft is None:
+        return 1.0
+    validate_venue_altitude(elevation_ft, "ft")
+    z = venue_altitude_to_feet(elevation_ft, "ft")
     if z is None:
         return 1.0
 
-    gender_key = str(gender).upper()
+    gender_key = normalize_gender(gender)
     if gender_key == "MIXED":
         return (
             peronnet_f_alt(
@@ -229,7 +263,17 @@ def peronnet_f_alt(
     t_alt = _peronnet_predict_race_time(distance_m, map_alt, gender, rho_alt)
     if not t_sea or not t_alt or t_alt <= 0:
         return 1.0
-    return float(t_sea / t_alt)
+    f_alt = float(t_sea / t_alt)
+    # Long races can show a net altitude benefit in the combined model because
+    # the predicted sea-level time is unrealistically fast. Standardizing a
+    # distance race run at altitude should still make the clock faster.
+    if distance_m >= 1500.0 and elevation_m > 0.0 and f_alt > 1.0:
+        t_alt_map = _peronnet_predict_race_time(
+            distance_m, map_alt, gender, _PERONNET_RHO_SEA
+        )
+        if t_alt_map and t_alt_map > 0:
+            f_alt = float(t_sea / t_alt_map)
+    return f_alt
 
 
 def sea_level_time_seconds(
@@ -251,23 +295,29 @@ def sea_level_time_seconds(
 
 def meet_altitude_factor(
     event_name: str | None,
-    meet_elevation: float | None,
-    gender: str,
+    meet_altitude: float | None = None,
+    gender: str = "M",
     *,
-    elevation_unit: VenueElevationUnit = "ft",
+    altitude_unit: VenueAltitudeUnit | None = None,
+    elevation_unit: VenueAltitudeUnit | None = None,
+    meet_elevation: float | None = None,
     barometric_pressure_hpa: float | None = None,
+    warn_high_meters: bool = True,
 ) -> float:
-    """Peronnet altitude multiplier for a meet (1.0 when elevation omitted or not applicable)."""
+    """Peronnet altitude multiplier for a meet (1.0 when altitude omitted or not applicable)."""
     if not applies_altitude_conversion(event_name):
         return 1.0
     dist = parse_event_distance_m(event_name)
     if dist is None:
         return 1.0
     elev_ft, pb_hpa = resolve_meet_altitude_inputs(
-        meet_elevation,
+        meet_altitude,
         barometric_pressure_hpa,
+        altitude_unit=altitude_unit,
         elevation_unit=elevation_unit,
+        meet_elevation=meet_elevation,
         warn_on_orphan_pressure=False,
+        warn_high_meters=warn_high_meters,
         stacklevel=4,
     )
     if elev_ft is None:
@@ -279,26 +329,45 @@ def meet_altitude_factor(
 def apply_meet_altitude(
     time_sec: float,
     event_name: str | None,
-    meet_elevation: float | None,
-    gender: str,
+    meet_altitude: float | None = None,
+    gender: str = "M",
     *,
-    elevation_unit: VenueElevationUnit = "ft",
+    altitude_unit: VenueAltitudeUnit | None = None,
+    elevation_unit: VenueAltitudeUnit | None = None,
+    meet_elevation: float | None = None,
     barometric_pressure_hpa: float | None = None,
     warn_on_orphan_pressure: bool = True,
 ) -> float:
-    """Apply Peronnet when event is a running race with known distance and meet elevation.
+    """Apply Peronnet when event is a running race with known distance and meet altitude.
 
-    Elevation only → MAP($z$) and $\\rho$ from $P_b(z)$. Elevation + race pressure → MAP($z$),
-    $\\rho$ from $P_b^{\\mathrm{race}}$. Pressure without elevation → no change.
+    Altitude only → MAP($z$) and $\\rho$ from $P_b(z)$. Altitude + race pressure → MAP($z$),
+    $\\rho$ from $P_b^{\\mathrm{race}}$. Pressure without altitude → no change.
     """
+    if (
+        (meet_altitude is not None or meet_elevation is not None)
+        and parse_event_distance_m(event_name) is None
+    ):
+        warnings.warn(
+            f"Meet altitude skipped: cannot parse a distance from event_name {event_name!r}.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return time_sec
     if not applies_altitude_conversion(event_name):
         return time_sec
     dist = parse_event_distance_m(event_name)
     if dist is None:
         return time_sec
-    elev_ft, pb_hpa = resolve_meet_altitude_inputs(
+    meet_altitude = resolve_optional_alias(
+        meet_altitude,
         meet_elevation,
+        primary_name="meet_altitude",
+        alias_name="meet_elevation",
+    )
+    elev_ft, pb_hpa = resolve_meet_altitude_inputs(
+        meet_altitude,
         barometric_pressure_hpa,
+        altitude_unit=altitude_unit,
         elevation_unit=elevation_unit,
         warn_on_orphan_pressure=warn_on_orphan_pressure,
         stacklevel=4,
@@ -307,9 +376,11 @@ def apply_meet_altitude(
         return time_sec
     f = meet_altitude_factor(
         event_name,
-        meet_elevation,
+        meet_altitude,
         gender,
+        altitude_unit=altitude_unit,
         elevation_unit=elevation_unit,
         barometric_pressure_hpa=pb_hpa,
+        warn_high_meters=False,
     )
     return float(time_sec) * f

@@ -7,7 +7,7 @@ from nrcd.standardize import format_time, parse_time, standardize_result
 
 
 def std_100m(raw: float, *, wind_mps: float | None = None, temperature: float | None = None,
-             dew_point: float | None = None, meet_elevation: float | None = None) -> float:
+             dew_point: float | None = None, meet_altitude: float | None = None) -> float:
     return standardize_result(
         raw,
         gender="M",
@@ -16,12 +16,12 @@ def std_100m(raw: float, *, wind_mps: float | None = None, temperature: float | 
         wind_mps=wind_mps,
         temperature=temperature,
         dew_point=dew_point,
-        meet_elevation=meet_elevation,
+        meet_altitude=meet_altitude,
     )
 
 
 def std_5k(raw, *, temperature: float | None = None, dew_point: float | None = None,
-           meet_elevation: float | None = None) -> float:
+           meet_altitude: float | None = None) -> float:
     t = parse_time(raw) if isinstance(raw, str) else float(raw)
     return standardize_result(
         t,
@@ -30,7 +30,7 @@ def std_5k(raw, *, temperature: float | None = None, dew_point: float | None = N
         sport_name="Outdoor Track",
         temperature=temperature,
         dew_point=dew_point,
-        meet_elevation=meet_elevation,
+        meet_altitude=meet_altitude,
     )
 
 
@@ -46,7 +46,7 @@ def main() -> None:
     ]
     std_sprints = []
     for label, wind, temp, dew, elev in meets_100:
-        std = std_100m(raw_sprint, wind_mps=wind, temperature=temp, dew_point=dew, meet_elevation=elev)
+        std = std_100m(raw_sprint, wind_mps=wind, temperature=temp, dew_point=dew, meet_altitude=elev)
         std_sprints.append(std)
         print(f"  {label:<28} standardized {std:.3f}s")
 
@@ -62,7 +62,7 @@ def main() -> None:
     ]
     std_5ks = []
     for label, clock, temp, dew, elev in races_5k:
-        std = std_5k(clock, temperature=temp, dew_point=dew, meet_elevation=elev)
+        std = std_5k(clock, temperature=temp, dew_point=dew, meet_altitude=elev)
         std_5ks.append(std)
         print(f"  {label:<30} raw {clock:>10}  std {format_time(std):>10}")
 

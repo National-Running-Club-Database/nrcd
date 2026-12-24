@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from typing import Literal
 
 from nrcd.standardize.config import StandardizeConfig
 from nrcd.standardize.events import event_category, parse_event_distance_m
 from nrcd.standardize.sport import is_indoor_track as is_indoor_sport
+from nrcd.standardize.units import reconcile_lap_length_m
+from nrcd.standardize.validation import normalize_gender
 
 IndexKind = Literal["flat_to_banked", "undersized_to_flat", "undersized_to_banked"]
 
@@ -93,10 +96,13 @@ _UNDERSIZED_TO_BANKED: dict[str, tuple[tuple[int, float], ...]] = {
 }
 
 _INDOOR_REFERENCE_LAP_M = 200.0
+_INDOOR_LAP_TOLERANCE_M = 1.0
+# NCAA indoor conversion charts start at 200 m.
+_NCAA_CHART_MIN_M = 200.0
 
 
 def _gender_key(gender: str) -> str:
-    return "F" if str(gender).upper() == "F" else "M"
+    return "F" if normalize_gender(gender) == "F" else "M"
 
 
 def _nearest_row(distance_m: float, rows: tuple[tuple[int, float], ...]) -> float:
@@ -109,6 +115,8 @@ def ncaa_index_multiplier(
     kind: IndexKind,
 ) -> float:
     """Return NCAA chart factor alpha for ``t_target = t_source * alpha``."""
+    if event_distance_m < _NCAA_CHART_MIN_M:
+        return 1.0
     g = _gender_key(gender)
     if kind == "flat_to_banked":
         rows = _FLAT_TO_BANKED[g]
@@ -155,13 +163,26 @@ def resolve_venue_reference(
     return aliases[ref]  # type: ignore[return-value]
 
 
-def _parse_banked(banked: object) -> bool:
+def _parse_banked(banked: object) -> bool | None:
+    """Return True/False when banking is known, otherwise None."""
     if banked is None:
-        return False
+        return None
     if isinstance(banked, bool):
         return banked
+    if isinstance(banked, (int, float)):
+        if banked == 0:
+            return False
+        if banked == 1:
+            return True
+        return None
     s = str(banked).strip().lower()
-    return s in ("1", "true", "yes", "y", "banked", "bt")
+    if not s or s in ("n/a", "na", "none", "unknown"):
+        return None
+    if s in ("1", "1.0", "true", "yes", "y", "banked", "bt"):
+        return True
+    if s in ("0", "0.0", "false", "no", "n", "flat"):
+        return False
+    return None
 
 
 def infer_track_source_type(
@@ -172,19 +193,22 @@ def infer_track_source_type(
     outdoor_reference_lap_m: float = 400.0,
 ) -> TrackSourceType | None:
     """Infer NCAA track category from lap length and banking."""
+    lap_length_m = reconcile_lap_length_m(lap_length_m, stacklevel=4)
     if lap_length_m is None or lap_length_m <= 0:
         return None
     lap = float(lap_length_m)
     if not indoor:
-        if abs(lap - outdoor_reference_lap_m) <= 1e-9:
+        # Outdoor NCAA indexing is defined for the 400 m lap only.
+        if abs(lap - outdoor_reference_lap_m) <= 1.0:
             return "outdoor_400_flat"
-        if lap < _INDOOR_REFERENCE_LAP_M:
-            return "undersized"
-        return "banked_oversized"
-    if lap < _INDOOR_REFERENCE_LAP_M:
+        return None
+    if lap < _INDOOR_REFERENCE_LAP_M - _INDOOR_LAP_TOLERANCE_M:
         return "undersized"
-    if lap <= _INDOOR_REFERENCE_LAP_M + 1e-9:
-        return "banked_oversized" if _parse_banked(banked) else "flat"
+    if lap <= _INDOOR_REFERENCE_LAP_M + _INDOOR_LAP_TOLERANCE_M:
+        banked_known = _parse_banked(banked)
+        if banked_known is None:
+            return None
+        return "banked_oversized" if banked_known else "flat"
     return "banked_oversized"
 
 
@@ -196,6 +220,8 @@ def venue_reference_factor(
     venue_reference: TrackVenueReference,
 ) -> float:
     """Convert from ``source_type`` venue to ``venue_reference`` (t_ref = t_raw * factor)."""
+    if event_distance_m < _NCAA_CHART_MIN_M:
+        return 1.0
     u2b = ncaa_index_multiplier(event_distance_m, gender, "undersized_to_banked")
     u2f = ncaa_index_multiplier(event_distance_m, gender, "undersized_to_flat")
     f2b = ncaa_index_multiplier(event_distance_m, gender, "flat_to_banked")
@@ -262,13 +288,59 @@ def track_venue_factor(
         return 1.0
     indoor = is_indoor_sport(sport_name)
     ref = resolve_venue_reference(venue_reference, indoor=indoor)
+    lap_length_m = reconcile_lap_length_m(lap_length_m, stacklevel=4)
     source = infer_track_source_type(
         lap_length_m,
         banked=banked,
         indoor=indoor,
         outdoor_reference_lap_m=cfg.track_outdoor_reference_lap_m,
     )
+    if source is not None and d < _NCAA_CHART_MIN_M:
+        identity = {
+            ("flat", "indoor_flat"),
+            ("flat", "outdoor_flat_400m"),
+            ("banked_oversized", "banked_oversized"),
+            ("outdoor_400_flat", "outdoor_flat_400m"),
+        }
+        if (source, ref) not in identity:
+            warnings.warn(
+                f"NCAA venue charts start at 200 m; {event_name} is left at factor 1.0.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return 1.0
     if source is None:
+        if venue_reference is not None and (lap_length_m is None or lap_length_m <= 0):
+            warnings.warn(
+                "venue_reference ignored: lap_length_m is required for track venue indexing.",
+                UserWarning,
+                stacklevel=3,
+            )
+        if (
+            not indoor
+            and lap_length_m is not None
+            and lap_length_m > 0
+            and abs(float(lap_length_m) - cfg.track_outdoor_reference_lap_m) > 1.0
+        ):
+            warnings.warn(
+                f"Outdoor lap_length_m={lap_length_m:g} is not a "
+                f"{cfg.track_outdoor_reference_lap_m:g} m lap; venue factor left at 1.0. "
+                "NCAA indoor charts are not applied to non-standard outdoor laps.",
+                UserWarning,
+                stacklevel=3,
+            )
+        elif (
+            indoor
+            and lap_length_m is not None
+            and abs(float(lap_length_m) - _INDOOR_REFERENCE_LAP_M) <= _INDOOR_LAP_TOLERANCE_M
+            and _parse_banked(banked) is None
+        ):
+            warnings.warn(
+                "Indoor 200 m lap banking is unknown; venue factor left at 1.0. "
+                "Pass banked=True or banked=False.",
+                UserWarning,
+                stacklevel=3,
+            )
         return 1.0
     return venue_reference_factor(
         d,
@@ -354,7 +426,7 @@ def compare_venue_references(
     Returns a dict keyed by reference name, e.g.::
 
         {
-            "banked_oversized": 22.565,
+            "banked_oversized": 22.566,
             "indoor_flat": 22.97,
             "outdoor_flat_400m": 22.97,
         }
@@ -399,6 +471,7 @@ def venue_reference_factor_table(
     if d is None:
         raise ValueError(f"cannot parse event distance from {event_name!r}")
     indoor = is_indoor_sport(sport_name)
+    lap_length_m = reconcile_lap_length_m(lap_length_m, stacklevel=4)
     source = infer_track_source_type(
         lap_length_m,
         banked=banked,

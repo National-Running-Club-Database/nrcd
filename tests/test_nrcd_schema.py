@@ -16,7 +16,13 @@ def test_meet_altitude_ft_from_record():
     assert meet_altitude_ft_from_record({"altitude": 5200}) == 5200.0
     assert meet_altitude_ft_from_record({"elevation": 100}, {"altitude": 200}) == 100.0
     assert meet_altitude_ft_from_record({}, {"altitude": 300}) == 300.0
+    assert meet_altitude_ft_from_record({}, {"elevation": 120}) is None
     assert meet_altitude_ft_from_record({"altitude": 0}) == 0.0
+    assert meet_altitude_ft_from_record({"altitude": -282}) == -282.0
+    assert meet_altitude_ft_from_record({"altitude": 40000}) is None
+    assert meet_altitude_ft_from_record({}, {"altitude": 0}) == 0.0
+    assert meet_altitude_ft_from_record({}, {"altitude": 0, "meet_altitude": 5200}) == 0.0
+    assert meet_altitude_ft_from_record({}, {"altitude": -282}) == -282.0
 
 
 def test_derive_course_details_fields():

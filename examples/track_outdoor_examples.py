@@ -78,7 +78,7 @@ def main() -> None:
             sport_name="Outdoor Track",
             temperature=55,
             dew_point=48,
-            meet_elevation=500,
+            meet_altitude=500,
         ),
     )
     show_distance(
@@ -101,7 +101,7 @@ def main() -> None:
             gender="M",
             event_name="5000m",
             sport_name="Outdoor Track",
-            meet_elevation=5200,
+            meet_altitude=5200,
         ),
     )
     show_distance(
@@ -112,8 +112,8 @@ def main() -> None:
             gender="F",
             event_name="5000m",
             sport_name="Outdoor Track",
-            meet_elevation=1585,
-            venue_elevation_unit="m",
+            meet_altitude=1585,
+            venue_altitude_unit="m",
             temperature=28,
             dew_point=16,
             temp_unit="C",
@@ -127,22 +127,22 @@ def main() -> None:
             gender="M",
             event_name="10000m",
             sport_name="Outdoor Track",
-            meet_elevation=1200,
+            meet_altitude=1200,
         ),
     )
 
     print("\nRoad-style course grade on a track meet\n")
 
     show_distance(
-        "5000m — rolling course grade (%)",
+        "5000m — rolling course grade (ft)",
         "16:05.00",
         standardize_result(
             parse_time("16:05.00"),
             gender="M",
             event_name="5000m",
             sport_name="Outdoor Track",
-            elevation_gain=1.5,
-            elevation_loss=1.5,
+            elevation_gain=250,
+            elevation_loss=250,
         ),
     )
 

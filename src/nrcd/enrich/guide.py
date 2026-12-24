@@ -8,7 +8,7 @@ Terminology
 -----------
   • **Meet altitude** (city/state lookup) — venue elevation in feet (Peronnet model).
     OpenWeather provides coordinates only; USGS EPQS returns the altitude.
-  • **elevation_gain / elevation_loss** — course grade profile (% by default), used on
+  • **elevation_gain / elevation_loss** — course grade profile (feet by default), used on
     cross country and road. Not the same as meet altitude.
 
 1. OpenWeather (geocoding + weather + AQI — NOT altitude)

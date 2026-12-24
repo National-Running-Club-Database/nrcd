@@ -29,12 +29,12 @@ def test_readme_xc_8km_with_conditions():
         actual_distance=8.01,
         temperature=72,
         dew_point=65,
-        elevation_gain=2.5,
-        elevation_loss=2.5,
-        meet_elevation=5200,
+        elevation_gain=400,
+        elevation_loss=400,
+        meet_altitude=5200,
         target_distance_m=8000,
     )
-    assert format_time(std) == "26:42.19"
+    assert format_time(std) == "26:28.13"
 
 
 def test_readme_outdoor_track_100m():
@@ -56,6 +56,14 @@ def test_readme_indoor_track_200m():
         banked=True,
     )
     assert f"{std:.3f} s" == "21.800 s"
+    std_flat = standardize_indoor_track(
+        "22.97",
+        gender="M",
+        event_name="200m",
+        lap_length_m=200,
+        banked=False,
+    )
+    assert f"{std_flat:.3f} s" == "22.566 s"
 
 
 def test_readme_road_half_marathon():
@@ -65,10 +73,10 @@ def test_readme_road_half_marathon():
         event_name="Half Marathon",
         temperature=55,
         dew_point=48,
-        elevation_gain=1.2,
-        elevation_loss=1.2,
+        elevation_gain=400,
+        elevation_loss=400,
     )
-    assert format_time(std) == "1:25:40.54"
+    assert format_time(std) == "1:25:18.42"
 
 
 def test_readme_unstandardize_xc_grade_feet():
@@ -77,8 +85,7 @@ def test_readme_unstandardize_xc_grade_feet():
         reported_distance_m=8000,
         elevation_gain=400,
         elevation_loss=400,
-        grade_input="feet",
-        meet_elevation=5200,
+        meet_altitude=5200,
         target_distance_m=8000,
         temperature=55,
         dew_point=48,
@@ -87,4 +94,4 @@ def test_readme_unstandardize_xc_grade_feet():
     hot = unstandardize_xc(std, **{**race, "temperature": 85, "dew_point": 70})
     flat = unstandardize_xc(std, **{**race, "elevation_gain": 50, "elevation_loss": 50})
     assert format_time(hot) == "28:01.14"
-    assert format_time(flat) == "26:43.91"
+    assert format_time(flat) == "26:32.21"

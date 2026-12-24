@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import warnings
 from dataclasses import asdict, dataclass
 from zoneinfo import ZoneInfo
 
 from nrcd.enrich.api_usage import AQI_HISTORY_AVAILABLE_UNIX, ApiUsage
 from nrcd.enrich.cache import get_or_fetch, weather_cache_key
-from nrcd.enrich.config import EnrichConfig
+from nrcd.enrich.config import EnrichConfig, api_keys_from_env
 from nrcd.enrich.geocode import geocode_location
 from nrcd.enrich.http import get_with_retries
 from nrcd.enrich.throttle import wait_for_provider
@@ -67,9 +68,19 @@ def _historical_weather(
     )
     response = get_with_retries(url, timeout=config.http_timeout_sec, retries=config.http_retries)
     if response.status_code != 200:
+        warnings.warn(
+            f"OpenWeather timemachine failed: HTTP {response.status_code}",
+            UserWarning,
+            stacklevel=3,
+        )
         return (None,) * 8
     data = response.json()
     if "data" not in data or not data["data"]:
+        warnings.warn(
+            "OpenWeather timemachine returned no hourly weather for this race time.",
+            UserWarning,
+            stacklevel=3,
+        )
         return (None,) * 8
     w = data["data"][0]
     weather = w.get("weather") or [{}]
@@ -96,6 +107,7 @@ def _historical_aqi(
     usage: ApiUsage | None = None,
 ) -> tuple[int | float | None, ...]:
     adjustment_hours = 3600
+    last_err: Exception | None = None
     for attempt in range(3):
         wait_for_provider("openweather", config.openweather_min_interval_sec)
         if usage is not None:
@@ -126,8 +138,21 @@ def _historical_aqi(
                     comp["pm10"],
                     comp["nh3"],
                 )
-        except Exception:
+        except Exception as exc:
+            last_err = exc
             continue
+    if last_err is not None:
+        warnings.warn(
+            f"AQI history lookup failed: {type(last_err).__name__}: {last_err}",
+            UserWarning,
+            stacklevel=3,
+        )
+    else:
+        warnings.warn(
+            "AQI history lookup returned no rows for this race hour.",
+            UserWarning,
+            stacklevel=3,
+        )
     return (None,) * 9
 
 
@@ -188,6 +213,11 @@ def _fetch_weather_uncached(
         usage=usage,
     )
     if coords is None:
+        warnings.warn(
+            "Weather lookup skipped: could not resolve meet coordinates.",
+            UserWarning,
+            stacklevel=3,
+        )
         return None
     lat_v, lon_v = coords
 
@@ -202,8 +232,20 @@ def _fetch_weather_uncached(
             usage=usage,
         )
     if not tz_name:
+        warnings.warn(
+            "Weather lookup skipped: could not resolve the meet timezone.",
+            UserWarning,
+            stacklevel=3,
+        )
         return None
     local = dt.datetime.combine(event_date, event_time, tzinfo=ZoneInfo(tz_name))
+    if local.replace(fold=0).utcoffset() != local.replace(fold=1).utcoffset():
+        warnings.warn(
+            f"Race start {event_date.isoformat()} {event_time.isoformat()} is ambiguous in "
+            f"{tz_name} because of daylight saving time; using the first occurrence.",
+            UserWarning,
+            stacklevel=3,
+        )
     timestamp = int(local.timestamp())
 
     temp, feel, dew, hum, cond, desc, pressure_hpa, weather_dt = _historical_weather(
@@ -212,6 +254,9 @@ def _fetch_weather_uncached(
 
     aqi_parts: tuple[int | float | None, ...] = (None,) * 9
     aqi_fetched = False
+    if temp is None:
+        return None
+
     if timestamp >= AQI_HISTORY_AVAILABLE_UNIX:
         aqi_parts = _historical_aqi(
             lat_v, lon_v, timestamp, ow_key, config=cfg, usage=usage
@@ -280,7 +325,7 @@ def fetch_weather(
     calls (cache misses only). Typical fresh weather row: geocode + timezone +
     timemachine + AQI = 4 calls; with ``lat``/``lon`` and cache: 2–3.
     """
-    cfg = config or EnrichConfig()
+    cfg = config or api_keys_from_env()
     ow_key = openweather_api_key or cfg.openweather_api_key
     tz_key = timezone_api_key or cfg.timezone_api_key
     if not ow_key:
@@ -298,6 +343,7 @@ def fetch_weather(
         country_for_cache,
         geocode_query=geocode_query,
     )
+    cache_key = f"{cache_key}:{timezone_name or ''}"
     if lat is not None and lon is not None:
         cache_key = (
             f"wx:coords:{lat:.5f},{lon:.5f}:{event_date.isoformat()}:"

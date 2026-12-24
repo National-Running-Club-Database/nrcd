@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+import re
 
 from nrcd.standardize.config import StandardizeConfig
 from nrcd.standardize.events import event_category, parse_event_distance_m
+from nrcd.standardize.validation import normalize_gender
 
 _TAIL_GAIN_AT_2MPS: dict[tuple[int, str], float] = {
     (100, "M"): 0.101,
@@ -31,7 +33,7 @@ _HEAD_LOSS_AT_2MPS: dict[tuple[int, str], float] = {
 
 
 def _gender_key(gender: str) -> str:
-    return "F" if str(gender).upper() == "F" else "M"
+    return "F" if normalize_gender(gender) == "F" else "M"
 
 
 def wind_event_bucket_m(event_distance_m: float) -> int:
@@ -52,7 +54,11 @@ def wind_delta_seconds_at_speed(
     *,
     cap_mps: float = 2.0,
 ) -> float:
-    """Calm-equivalent Δt; linear in |w| with reference tables at 2 m/s, clamped to ±cap_mps."""
+    """Calm-equivalent |Δt|; linear in |w| with reference tables at 2 m/s, clamped to ±cap_mps.
+
+    Always non-negative. Tailwind-aided raw times add this delta; headwind-slowed
+    raw times subtract it.
+    """
     if event_distance_m <= 0:
         return 0.0
     bucket = wind_event_bucket_m(event_distance_m)
@@ -75,6 +81,7 @@ def parse_wind_mps(wind: object) -> float | None:
     s = str(wind).strip().replace("+", "")
     if not s or s.lower() in ("n/a", "na", "none"):
         return None
+    s = re.sub(r"\s*m/?s$", "", s, flags=re.IGNORECASE).strip()
     try:
         w = float(s)
     except (TypeError, ValueError):
@@ -109,7 +116,9 @@ def wind_calm_equivalent_seconds(
     if abs(w) > cap:
         w = math.copysign(cap, w)
     delta = wind_delta_seconds_at_speed(w, event_distance_m, gender, cap_mps=cap)
-    return float(time_sec) + delta
+    if w >= 0:
+        return float(time_sec) + delta
+    return float(time_sec) - delta
 
 
 def apply_wind(

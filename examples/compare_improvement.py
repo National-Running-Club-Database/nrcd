@@ -7,7 +7,7 @@ from nrcd.standardize import format_time, parse_time, standardize_xc, xc_target_
 
 
 def xc_std(time, *, gender, actual_distance_m, temperature, dew_point,
-           elevation_gain=0, elevation_loss=0, meet_elevation=None):
+           elevation_gain=0, elevation_loss=0, meet_altitude=None):
     return standardize_xc(
         time,
         gender=gender,
@@ -18,21 +18,21 @@ def xc_std(time, *, gender, actual_distance_m, temperature, dew_point,
         dew_point=dew_point,
         elevation_gain=elevation_gain,
         elevation_loss=elevation_loss,
-        meet_elevation=meet_elevation,
+        meet_altitude=meet_altitude,
     )
 
 
 def main() -> None:
     races = [
         ("Meet 1 (cool, flat)", "27:00", 8100, 55, 50, 0, 0, 800),
-        ("Meet 2 (hot, hilly, altitude)", "26:25", 7900, 82, 72, 3, 1, 4500),
+        ("Meet 2 (hot, hilly, altitude)", "26:25", 7900, 82, 72, 400, 150, 4500),
     ]
     print("Cross-country improvement — your own results\n")
     print(f"{'Meet':<36} {'Raw':>10} {'Standardized':>14}")
     std_times = []
     for label, raw, dist, temp, dew, gain, loss, elev in races:
         std = xc_std(raw, gender="M", actual_distance_m=dist, temperature=temp, dew_point=dew,
-                     elevation_gain=gain, elevation_loss=loss, meet_elevation=elev)
+                     elevation_gain=gain, elevation_loss=loss, meet_altitude=elev)
         std_times.append(std)
         print(f"{label:<36} {raw:>10} {format_time(std):>14}")
     if std_times[1] > std_times[0] and parse_time(races[1][1]) < parse_time(races[0][1]):

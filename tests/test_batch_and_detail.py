@@ -58,9 +58,9 @@ def test_standardize_xc_detail_matches_standardize_xc():
         target_distance_m=8000,
         temperature=72,
         dew_point=65,
-        elevation_gain=2.5,
-        elevation_loss=2.5,
-        meet_elevation=5200,
+        elevation_gain=400,
+        elevation_loss=400,
+        meet_altitude=5200,
     )
     std = standardize_xc("27:30", **kwargs)
     detail = standardize_xc_detail("27:30", **kwargs)
@@ -277,7 +277,7 @@ def test_enrich_dataframe_altitude_only_usgs(monkeypatch):
         fetch_weather=False,
         config=_fake_enrich_config(),
     )
-    assert out["meet_elevation"].tolist() == [750.0, 750.0]
+    assert out["meet_altitude"].tolist() == [750.0, 750.0]
     assert geocode_calls["n"] == 1
     assert usgs_calls["n"] == 1
 
@@ -369,9 +369,9 @@ def test_standardize_dataframe_enrich_and_detail(monkeypatch):
                 "sport_name": "Cross Country",
                 "reported_distance": 8,
                 "distance_unit": "km",
-                "elevation_gain": 2.5,
-                "elevation_loss": 2.5,
-                "meet_elevation": 5200,
+                "elevation_gain": 400,
+                "elevation_loss": 400,
+                "meet_altitude": 5200,
                 "target_distance_m": 8000,
                 "city": "Notre Dame",
                 "state": "IN",
@@ -398,9 +398,9 @@ def test_standardize_dataframe_enrich_and_detail(monkeypatch):
             distance_unit="km",
             temperature=72.0,
             dew_point=65.0,
-            elevation_gain=2.5,
-            elevation_loss=2.5,
-            meet_elevation=5200,
+            elevation_gain=400,
+            elevation_loss=400,
+            meet_altitude=5200,
             target_distance_m=8000,
         ).std_sec
     )
@@ -413,6 +413,59 @@ def _fake_enrich_config():
     from nrcd.enrich.config import EnrichConfig
 
     return EnrichConfig(openweather_api_key="k", timezone_api_key="tz")
+
+
+def test_standardize_dataframe_estimated_course_distance_miles():
+    pd = pytest.importorskip("pandas")
+    from nrcd.standardize import standardize_road
+    from nrcd.standardize.units import METERS_PER_MILE
+
+    df = pd.DataFrame(
+        [
+            {
+                "gender": "M",
+                "time_sec": 5400.0,
+                "sport_name": "Road",
+                "event_name": "Half Marathon",
+                "estimated_course_distance": 13.3,
+            }
+        ]
+    )
+    with pytest.warns(UserWarning, match="looks like mi"):
+        out = standardize_dataframe(df)
+    expected = standardize_road(
+        5400.0,
+        gender="M",
+        event_name="Half Marathon",
+        actual_distance_m=13.3 * METERS_PER_MILE,
+        apply_weather=False,
+    )
+    assert out["std_time_sec"].iloc[0] == pytest.approx(expected)
+
+
+def test_standardize_dataframe_continues_after_bad_altitude():
+    pd = pytest.importorskip("pandas")
+    df = pd.DataFrame(
+        [
+            {
+                "gender": "M",
+                "time_sec": 1500.0,
+                "sport_name": "Road",
+                "event_name": "5k",
+                "meet_altitude": 40000,
+            },
+            {
+                "gender": "M",
+                "time_sec": 1500.0,
+                "sport_name": "Road",
+                "event_name": "5k",
+            },
+        ]
+    )
+    with pytest.warns(UserWarning, match="Standardization skipped"):
+        out = standardize_dataframe(df)
+    assert pd.isna(out.loc[0, "std_time_sec"])
+    assert out.loc[1, "std_time_sec"] == pytest.approx(1500.0)
 
 
 def test_standardize_dataframe_requires_pandas(monkeypatch):

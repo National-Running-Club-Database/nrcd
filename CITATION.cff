@@ -1,9 +1,9 @@
 cff-version: 1.2.0
 title: "nrcd: NRCD performance standardization library"
-message: "If you use this software or the NRCD standardization formulas, please cite the paper."
+message: "If you use this software or the NRCD standardization formulas, please cite the paper. If you use the Zenodo dataset, please also cite the dataset."
 type: software
-version: 0.1.5
-date-released: 2026-06-24
+version: 0.1.6
+date-released: 2026-12-23
 license: MIT
 repository-code: "https://github.com/National-Running-Club-Database/nrcd"
 url: "https://github.com/National-Running-Club-Database/nrcd"
@@ -26,15 +26,72 @@ authors:
   - family-names: Chawla
     given-names: Nitesh V.
 preferred-citation:
-  type: article
+  type: conference-paper
   title: "NRCD: An Open Database of Collegiate Running with Unified Performance Standardization"
+  authors:
+    - family-names: Karr
+      given-names: Jonathan A.
+      name-particle: Jr
+    - family-names: Fryer
+      given-names: Ryan M.
+    - family-names: Darden
+      given-names: Ben
+    - family-names: Pell
+      given-names: Nicholas
+    - family-names: Ambrose
+      given-names: Kayla
+    - family-names: Hall
+      given-names: Evan
+    - family-names: Bualuan
+      given-names: Ramzi K.
+    - family-names: Chawla
+      given-names: Nitesh V.
   year: 2026
-  url: "https://jonathankarr.com/documents/nrcd_cikm_submission_with_appendix.pdf"
-  notes: "Preprint — arXiv forthcoming"
+  collection-title: "Proceedings of the 35th ACM International Conference on Information and Knowledge Management"
+  conference:
+    name: "The 35th ACM International Conference on Information and Knowledge Management"
+    city: Rome
+    country: IT
+    date-start: 2026-11-07
+    date-end: 2026-11-11
+  publisher:
+    name: ACM
+    city: New York
+    region: NY
+    country: US
+  start: 8931
+  end: 8935
+  doi: "10.1145/3799682.3840211"
+  url: "https://doi.org/10.1145/3799682.3840211"
+references:
+  - type: data
+    title: "NRCD Dataset"
+    authors:
+      - family-names: Karr
+        given-names: Jonathan A.
+        name-particle: Jr
+      - family-names: Darden
+        given-names: Ben
+      - family-names: Pell
+        given-names: Nicholas
+      - family-names: Fryer
+        given-names: Ryan M.
+    year: 2026
+    month: 8
+    date-released: 2026-08-24
+    version: "2.1.0"
+    doi: "10.5281/zenodo.22077479"
+    url: "https://doi.org/10.5281/zenodo.22077479"
+    license: CC-BY-NC-4.0
+    publisher:
+      name: Zenodo
 identifiers:
+  - type: doi
+    value: "10.1145/3799682.3840211"
+    description: "CIKM '26 paper"
   - type: url
-    value: "https://jonathankarr.com/documents/nrcd_cikm_submission_with_appendix.pdf"
-    description: "NRCD paper preprint"
-  - type: url
-    value: "https://zenodo.org/records/20578527"
-    description: "NRCD dataset export v2.0.0 (optional)"
+    value: "https://arxiv.org/abs/2608.14776"
+    description: "arXiv:2608.14776"
+  - type: doi
+    value: "10.5281/zenodo.22077479"
+    description: "NRCD dataset export v2.1.0 (optional; copyright National Running Club Database, LLC; CC BY-NC 4.0)"

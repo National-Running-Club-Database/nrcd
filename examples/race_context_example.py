@@ -16,7 +16,7 @@ def main() -> None:
         "reported_distance": "5k",
         "temperature": 68,
         "dew_point": 58,
-        "meet_elevation": 1200,
+        "meet_altitude": 1200,
     }
     ctx_xc = RaceContext(
         time_str=xc_row["time_str"],
@@ -25,7 +25,7 @@ def main() -> None:
         reported_distance=xc_row["reported_distance"],
         temperature=xc_row["temperature"],
         dew_point=xc_row["dew_point"],
-        meet_elevation=xc_row["meet_elevation"],
+        meet_altitude=xc_row["meet_altitude"],
     )
     std_xc = standardize_seconds(ctx_xc)
     print(f"XC 5K  raw {xc_row['time_str']}  →  std {format_time(std_xc)}")

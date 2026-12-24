@@ -6,7 +6,7 @@ Requires ``pip install nrcd[apis]`` (installs ``requests``).
 ``RaceContext``, ``geocode_query`` (e.g. ``London,GB``), ``EnrichConfig(geocode_country_suffix=...)``,
 or env ``NRCD_GEOCODE_COUNTRY_SUFFIX``. ``lat``/``lon`` skips geocode (global weather).
 
-**Meet altitude** uses USGS EPQS after geocoding — US-focused; pass ``meet_elevation`` for non-US venues.
+**Meet altitude** uses USGS EPQS after geocoding — US-focused; pass ``meet_altitude`` for non-US venues.
 
 API signup: :data:`nrcd.enrich.API_GUIDE`.
 """
@@ -29,6 +29,7 @@ from nrcd.enrich.config import EnrichConfig, api_keys_from_env
 from nrcd.enrich.context import enrich_race_context, enrich_race_context_result
 from nrcd.enrich.geocode import build_geocode_query, geocode_location, geocode_us_city_state
 from nrcd.enrich.guide import API_GUIDE
+from nrcd.enrich.throttle import reset_throttle_state
 from nrcd.enrich.weather import WeatherData, fetch_weather
 
 __all__ = [

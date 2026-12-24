@@ -51,14 +51,14 @@ def main() -> None:
             actual_distance=8.03,
             temperature=72,
             dew_point=65,
-            elevation_gain=2.5,
-            elevation_loss=2.5,
-            meet_elevation=5200,
+            elevation_gain=400,
+            elevation_loss=400,
+            meet_altitude=5200,
             target_distance_m=xc_target_distance_m("M"),
         ),
     )
 
-    # Same race — Celsius weather, meet elevation in meters
+    # Same race — Celsius weather, meet altitude in meters
     show(
         "8 mi — metric units",
         "1:10:13",
@@ -70,8 +70,8 @@ def main() -> None:
             temperature=22,
             dew_point=18,
             temp_unit="C",
-            meet_elevation=1585,
-            venue_elevation_unit="m",
+            meet_altitude=1585,
+            venue_altitude_unit="m",
             target_distance_m=xc_target_distance_m("M"),
         ),
     )
@@ -100,7 +100,6 @@ def main() -> None:
             reported_distance_m=8000,
             elevation_gain=400,
             elevation_loss=400,
-            grade_input="feet",
         ),
     )
 

@@ -45,7 +45,7 @@ ctx = RaceContext(
     event_date=dt.date(2024, 10, 12),
     event_time=dt.time(10, 0),
 )
-enrich_race_context(ctx)  # fills meet_elevation and/or weather when keys are set
+enrich_race_context(ctx)  # fills meet_altitude and/or weather when keys are set
 ```
 
 In Python you can also print the full guide: `from nrcd.enrich import API_GUIDE; print(API_GUIDE)`.
@@ -74,7 +74,7 @@ In Python you can also print the full guide: `from nrcd.enrich import API_GUIDE;
 | Default country | `EnrichConfig(geocode_country_suffix="CA")` or `export NRCD_GEOCODE_COUNTRY_SUFFIX=CA` |
 | Coordinates | `latitude` / `longitude` on `RaceContext` (global weather) |
 
-**Weather** works worldwide once coordinates are resolved. **Meet altitude** (USGS EPQS) is US-focused — set `meet_elevation` manually for non-US venues.
+**Weather** works worldwide once coordinates are resolved. **Meet altitude** (USGS EPQS) is US-focused — set `meet_altitude` manually for non-US venues.
 
 ```python
 import datetime as dt

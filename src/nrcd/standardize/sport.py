@@ -28,9 +28,15 @@ def is_indoor_track(sport_name: str | None) -> bool:
 
 
 def is_outdoor_track(sport_name: str | None) -> bool:
-    """True when sprint wind correction may apply."""
+    """True when sprint wind correction may apply.
+
+    ``Outdoor Track`` and a generic ``Track`` name count as outdoor. Indoor
+    track and a missing sport name do not.
+    """
     s = normalize_sport_name(sport_name).lower()
-    return "outdoor" in s and "track" in s
+    if not s or "indoor" in s:
+        return False
+    return "track" in s
 
 
 def is_track(sport_name: str | None) -> bool:

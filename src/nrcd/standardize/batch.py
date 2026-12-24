@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,8 +25,10 @@ _CONTEXT_FIELDS: tuple[str, ...] = (
     "elevation_loss",
     "grade_input",
     "course_distance_m",
-    "meet_elevation",
-    "venue_elevation_unit",
+    "uphill_distance_m",
+    "downhill_distance_m",
+    "meet_altitude",
+    "venue_altitude_unit",
     "reported_distance_m",
     "actual_distance_m",
     "reported_distance",
@@ -49,11 +52,14 @@ _CONTEXT_FIELDS: tuple[str, ...] = (
     "timezone_name",
     "event_date",
     "event_time",
+    "apply_weather",
+    "apply_course_grade",
+    "apply_meet_altitude_correction",
 )
 
 # Fields written back to the DataFrame after :func:`enrich_dataframe`.
 _ENRICH_OUTPUT_FIELDS: tuple[str, ...] = (
-    "meet_elevation",
+    "meet_altitude",
     "temperature",
     "dew_point",
     "humidity",
@@ -83,7 +89,7 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     "dew_point": ("dew_point",),
     "elevation_gain": ("elevation_gain",),
     "elevation_loss": ("elevation_loss",),
-    "meet_elevation": ("meet_elevation", "altitude", "elevation"),
+    "meet_altitude": ("meet_altitude", "meet_elevation", "altitude"),
     "reported_distance_m": ("reported_distance_m",),
     "reported_distance": ("reported_distance",),
     "actual_distance_m": ("actual_distance_m", "estimated_course_distance"),
@@ -179,11 +185,19 @@ def _coerce_context_value(field: str, value: Any) -> Any:
             s = value.strip()
             parts = s.split(":")
             if len(parts) == 3:
-                h, m, sec = map(int, parts)
-                return dt.time(h, m, sec)
+                hour = int(parts[0])
+                minute = int(parts[1])
+                second = float(parts[2])
+                whole = int(second)
+                micro = int(round((second - whole) * 1_000_000))
+                if micro >= 1_000_000:
+                    whole += 1
+                    micro = 0
+                return dt.time(hour, minute, whole, micro)
             if len(parts) == 2:
-                h, m = map(int, parts)
-                return dt.time(h, m)
+                hour = int(parts[0])
+                minute = int(parts[1])
+                return dt.time(hour, minute)
     return value
 
 
@@ -223,7 +237,7 @@ def _enrich_row_flags(
     fetch_altitude: bool,
     fetch_weather: bool,
 ) -> tuple[bool, bool]:
-    do_altitude = fetch_altitude and ctx.meet_elevation is None and _ctx_has_location(ctx)
+    do_altitude = fetch_altitude and ctx.meet_altitude is None and _ctx_has_location(ctx)
     needs_weather = ctx.temperature is None or ctx.dew_point is None
     do_weather = (
         fetch_weather
@@ -327,14 +341,22 @@ def enrich_dataframe(
         )
         if not do_altitude and not do_weather:
             continue
-        enriched = enrich_race_context(
-            ctx,
-            config=cfg,
-            fetch_altitude=do_altitude,
-            fetch_weather_fields=do_weather,
-            inplace=True,
-            usage=call_usage,
-        )
+        try:
+            enriched = enrich_race_context(
+                ctx,
+                config=cfg,
+                fetch_altitude=do_altitude,
+                fetch_weather_fields=do_weather,
+                inplace=True,
+                usage=call_usage,
+            )
+        except Exception as exc:
+            warnings.warn(
+                f"Enrichment skipped for row {idx!r}: {type(exc).__name__}: {exc}",
+                UserWarning,
+                stacklevel=2,
+            )
+            continue
         _write_context_fields_to_df(out, idx, enriched, mapping)
 
     if return_usage:
@@ -367,7 +389,11 @@ def standardize_dataframe(
     df
         Input DataFrame. Column names are matched to :class:`RaceContext` fields
         directly, or via :data:`COLUMN_ALIASES` (e.g. ``result_time`` → ``time_str``,
-        ``altitude`` → ``meet_elevation``).
+        ``altitude`` → ``meet_altitude``, ``estimated_course_distance`` →
+        ``actual_distance_m``). A bare measured length such as ``13.3`` for a
+        half marathon is treated as miles or kilometers when that unit matches
+        the listed event distance. A row that raises is skipped with a warning
+        and ``std_col`` is NaN.
     column_map
         Optional explicit ``{RaceContext_field: dataframe_column}`` overrides.
     std_col
@@ -426,14 +452,24 @@ def standardize_dataframe(
     std_values: list[float] = []
     detail_values: list[StandardizeDetail | None] = []
 
-    for _, row in out.iterrows():
-        ctx = row_to_race_context(row, mapping)
-        if detail:
-            d = standardize_seconds_detail(ctx)
-            std_values.append(d.std_sec)
-            detail_values.append(d)
-        else:
-            std_values.append(standardize_seconds(ctx))
+    for idx, row in out.iterrows():
+        try:
+            ctx = row_to_race_context(row, mapping)
+            if detail:
+                d = standardize_seconds_detail(ctx)
+                std_values.append(d.std_sec)
+                detail_values.append(d)
+            else:
+                std_values.append(standardize_seconds(ctx))
+        except Exception as exc:
+            warnings.warn(
+                f"Standardization skipped for row {idx!r}: {type(exc).__name__}: {exc}",
+                UserWarning,
+                stacklevel=2,
+            )
+            std_values.append(float("nan"))
+            if detail:
+                detail_values.append(None)
 
     out[std_col] = std_values
     if detail:

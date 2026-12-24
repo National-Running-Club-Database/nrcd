@@ -6,6 +6,7 @@ import math
 from typing import Any, Mapping
 
 from nrcd.standardize.factors import heat_index
+from nrcd.standardize.units import venue_altitude_to_feet
 
 
 def _is_na(value: Any) -> bool:
@@ -41,9 +42,7 @@ def _finite_altitude_ft(value: Any) -> float | None:
         z = float(value)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(z) or z < 0:
-        return None
-    return z
+    return venue_altitude_to_feet(z, "ft")
 
 
 def meet_altitude_ft_from_record(
@@ -56,11 +55,12 @@ def meet_altitude_ft_from_record(
         elev = row.get("altitude")
         if _is_na(elev):
             elev = row.get("elevation")
-    if _is_na(elev):
-        if course_details:
-            elev = course_details.get("altitude") or course_details.get("meet_elevation")
-            if elev is None:
-                elev = course_details.get("elevation")
+    if _is_na(elev) and course_details:
+        for key in ("altitude", "meet_altitude", "meet_elevation"):
+            candidate = course_details.get(key)
+            if not _is_na(candidate):
+                elev = candidate
+                break
     return _finite_altitude_ft(elev)
 
 
