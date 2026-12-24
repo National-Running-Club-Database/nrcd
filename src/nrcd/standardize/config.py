@@ -24,8 +24,9 @@ class StandardizeConfig:
     xc_target_men_m, xc_target_women_m : float
         Default XC Riegel target distances (8000 / 6000 m) for xc_target_distance_m().
     elevation_gain_base, elevation_loss_base : float
-        Maurer bases (1.04^g × 0.9633^l); g, l in percent grade.
-        :func:`elevation_factor` returns the reciprocal so hilly courses yield faster std times.
+        Maurer bases (1.04 uphill, 0.9633 downhill); g, l in percent grade.
+        Feet and meters weight those factors by climb and descent shares.
+        Grade helpers return the reciprocal so harder-than-flat courses yield faster std times.
     wind_max_mps : float
         Absolute wind clamp when applying outdoor sprint corrections.
     track_outdoor_reference_lap_m : float

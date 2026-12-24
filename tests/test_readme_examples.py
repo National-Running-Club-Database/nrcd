@@ -34,7 +34,7 @@ def test_readme_xc_8km_with_conditions():
         meet_altitude=5200,
         target_distance_m=8000,
     )
-    assert format_time(std) == "26:28.13"
+    assert format_time(std) == "26:21.80"
 
 
 def test_readme_outdoor_track_100m():
@@ -76,7 +76,7 @@ def test_readme_road_half_marathon():
         elevation_gain=400,
         elevation_loss=400,
     )
-    assert format_time(std) == "1:25:18.42"
+    assert format_time(std) == "1:25:18.82"
 
 
 def test_readme_unstandardize_xc_grade_feet():
@@ -94,4 +94,4 @@ def test_readme_unstandardize_xc_grade_feet():
     hot = unstandardize_xc(std, **{**race, "temperature": 85, "dew_point": 70})
     flat = unstandardize_xc(std, **{**race, "elevation_gain": 50, "elevation_loss": 50})
     assert format_time(hot) == "28:01.14"
-    assert format_time(flat) == "26:32.21"
+    assert format_time(flat) == "26:25.45"

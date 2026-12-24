@@ -101,6 +101,43 @@ def elevation_factor(
     return 1.0 / hill
 
 
+def weighted_elevation_factor(
+    gain_pct: float | None,
+    loss_pct: float | None,
+    *,
+    uphill_fraction: float,
+    downhill_fraction: float,
+    gain_base: float = _DEFAULT.elevation_gain_base,
+    loss_base: float = _DEFAULT.elevation_loss_base,
+) -> float:
+    """Distance-weighted Maurer standardization multiplier.
+
+    Climb and descent occupy ``uphill_fraction`` and ``downhill_fraction`` of
+    the course; any remainder is treated as flat. Equal gain and loss still
+    yields a factor ``< 1`` because ``gain_base > 1`` costs more than
+    ``loss_base < 1`` returns.
+    """
+    g = 0.0 if gain_pct is None else float(gain_pct)
+    loss = 0.0 if loss_pct is None else float(loss_pct)
+    up = float(uphill_fraction)
+    down = float(downhill_fraction)
+    if not math.isfinite(g) or g < 0:
+        raise ValueError(f"invalid gain percent {gain_pct!r}: use a non-negative finite grade")
+    if not math.isfinite(loss) or loss < 0:
+        raise ValueError(f"invalid loss percent {loss_pct!r}: use a non-negative finite grade")
+    if not math.isfinite(up) or up < 0 or not math.isfinite(down) or down < 0:
+        raise ValueError("uphill and downhill fractions must be non-negative finite numbers")
+    if up + down > 1.0 + 1e-9:
+        raise ValueError(
+            "uphill_distance_m + downhill_distance_m cannot exceed the measured course length"
+        )
+    flat = max(0.0, 1.0 - up - down)
+    hill = up * (gain_base**g) + down * (loss_base**loss) + flat
+    if hill == 0.0 or not math.isfinite(hill):
+        return 1.0
+    return 1.0 / hill
+
+
 def riegel_convert(
     seconds: float,
     d_actual: float,

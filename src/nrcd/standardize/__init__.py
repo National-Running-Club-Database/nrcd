@@ -60,6 +60,7 @@ from nrcd.standardize.factors import (
     riegel_convert,
     riegel_exponent,
     weather_factor,
+    weighted_elevation_factor,
     xc_target_distance_m,
 )
 from nrcd.standardize.grade import (
@@ -218,5 +219,6 @@ __all__ = [
     "unstandardize_seconds",
     "unstandardize_xc",
     "weather_factor",
+    "weighted_elevation_factor",
     "xc_target_distance_m",
 ]

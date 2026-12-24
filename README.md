@@ -60,7 +60,7 @@ std = standardize_xc(
     target_distance_m=8000,  # 8000m
 )
 print(format_time(std))
-# → 26:28.13
+# → 26:21.80
 ```
 
 **Outdoor track — 100m with wind**
@@ -135,7 +135,7 @@ std = standardize_road(
     elevation_loss=400,
 )
 print(format_time(std))
-# → 1:25:18.42 (same event distance; no Riegel target conversion)
+# → 1:25:18.82 (same event distance; no Riegel target conversion)
 ```
 
 ### Pipelines
@@ -210,7 +210,7 @@ detail = standardize_xc_detail(
 print(format_time(detail.std_sec))
 for step in detail.steps:
     print(step.name, step.factor, step.note or "")
-# weather 0.98…  |  grade 0.994…  |  altitude …  |  target_distance … (8000m → 8000m)
+# weather 0.98…  |  grade 0.990…  |  altitude …  |  target_distance … (8000m → 8000m)
 ```
 
 Use `standardize_result_detail` for track/road (includes **wind** on outdoor sprints) or
@@ -245,7 +245,7 @@ print(format_time(predicted))
 # Different course at the same meet (flatter 50 ft gain/loss)
 flatter = {**race, "elevation_gain": 50, "elevation_loss": 50}
 print(format_time(unstandardize_xc(std, **flatter)))
-# → 26:32.21
+# → 26:25.45
 ```
 
 Track: set ``lap_length_m``, ``banked``, and ``venue_reference`` for the host facility.
@@ -293,7 +293,18 @@ print(result.api_usage.to_dict())  # openweather_geocode, openweather_timemachin
 | `temperature`, `dew_point`         | **°F**      | `temp_unit="C"`               |
 | `meet_altitude`                   | **feet**    | `venue_altitude_unit="m"`; −450 m to 8,850 m (−1,476 ft to 29,035 ft). Meter values ≥ 3,000 m warn in case the number is feet |
 | distances (`reported_distance`, `actual_distance`, `target_distance`) | **meters** | `distance_unit="km"` or `"mi"`, or a label such as `5k` / `13.1 mile`. Sprint and hurdle lengths such as `60` or `200` stay in meters. A short unlabeled listing such as `5` or `8` is read as kilometers; mile-style numbers such as `4.97`, `9.3`, `13.1`, and `26.2` are read as miles. Ambiguous integers such as `5` warn that miles are also a common race. A bare measured length like `13.3` for a half marathon is read as miles or km when that matches the listed event, with a warning. NCAA venue charts apply from 200 m up |
-| `elevation_gain`, `elevation_loss` | **feet**    | `grade_input="percent"` or `"m"`; rolling courses use climb/descent shares |
+| `elevation_gain`, `elevation_loss` | **feet**    | `grade_input="percent"` or `"m"`; rolling courses split climb/descent and weight Maurer factors by those shares. Equal gain and loss is still faster than flat |
+
+
+### Course grade
+
+Feet and meters are the dataset units. A rolling course is split by gain and loss, each side is converted to grade percent, and the Maurer factors are weighted by those shares:
+
+\[
+f_{\mathrm{hill}}=\frac{d_{\mathrm{up}}}{d}\,1.04^{g}+\frac{d_{\mathrm{down}}}{d}\,0.9633^{l}+\frac{d_{\mathrm{flat}}}{d},\qquad f_{\mathrm{elev}}=\frac{1}{f_{\mathrm{hill}}}.
+\]
+
+Standardized time is multiplied by \(f_{\mathrm{elev}}\). A course harder than flat therefore maps to a faster standardized time, matching weather and altitude. On 8000 m, **400 ft / 400 ft** is half the course at **3.048%** up and half at **3.048%** down, so a **25:00** becomes **24:45.68** from grade alone. **400 / 150** becomes **23:59.89**, and **150 / 400** becomes **25:48.70**. `grade_input="percent"` keeps the course-level product \(1.04^{g}\cdot 0.9633^{l}\). Optional `uphill_distance_m` / `downhill_distance_m` set the climb and descent runs when they are known.
 
 
 ### More examples
@@ -487,8 +498,9 @@ stay on `nrcd.standardize` only.
 | --------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `weather_factor`                                                      | Heat slowdown multiplier from temp + dew point (°F)        |
 | `heat_index`, `heat_slowdown_percent`                                 | Hadley-style heat index components                         |
-| `elevation_factor`                                                    | Grade standardization multiplier from % gain/loss (`< 1` on hills) |
-| `apply_course_grade_factor`                                           | Grade step: hills → faster standardized time               |
+| `elevation_factor`                                                    | Course-level Maurer standardization multiplier from % gain/loss |
+| `weighted_elevation_factor`                                           | Distance-weighted Maurer multiplier for climb and descent shares |
+| `apply_course_grade_factor`                                           | Grade step: harder-than-flat courses → faster standardized time |
 | `warn_one_sided_course_grade`                                         | Warn when only gain or only loss is set                    |
 | `apply_meet_altitude`                                                 | Peronnet meet-altitude correction                          |
 | `peronnet_f_alt`, `sea_level_time_seconds`                            | Altitude factor and sea-level equivalent                   |

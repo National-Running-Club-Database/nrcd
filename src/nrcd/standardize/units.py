@@ -165,16 +165,21 @@ def allocate_grade_runs_m(
 ) -> tuple[float | None, float | None]:
     """Uphill/downhill run lengths used to convert vertical gain/loss to grade.
 
-    Explicit climb/descent distances win. Otherwise a rolling course (gain and
-    loss both > 0) splits the measured length in proportion to vertical totals,
-    so average hill grade is not diluted across the whole course. One-sided
-    gain or loss still uses the full course length.
+    Explicit climb/descent distances win. If only one side is given, the other
+    side uses the remaining course length. Otherwise a rolling course splits
+    the measured length by gain vs loss, so climb grade and descent grade stay
+    independent. One-sided gain or loss uses the full course length.
     """
     course = _finite_nonneg(course_distance_m)
     up = _finite_nonneg(uphill_distance_m)
     down = _finite_nonneg(downhill_distance_m)
     gain_v = _finite_nonneg(gain) or 0.0
     loss_v = _finite_nonneg(loss) or 0.0
+
+    if up is None and down is not None and course is not None and gain_v > 0:
+        up = course - down
+    if down is None and up is not None and course is not None and loss_v > 0:
+        down = course - up
 
     if up is None:
         if course is None or course <= 0:
@@ -194,6 +199,16 @@ def allocate_grade_runs_m(
         up = None
     if down is not None and down <= 0:
         down = None
+    if (
+        course is not None
+        and course > 0
+        and up is not None
+        and down is not None
+        and up + down > course + 1e-6
+    ):
+        raise ValueError(
+            "uphill_distance_m + downhill_distance_m cannot exceed the measured course length"
+        )
     return up, down
 
 
@@ -206,7 +221,7 @@ def resolve_grade_percent(
     uphill_distance_m: float | None = None,
     downhill_distance_m: float | None = None,
 ) -> tuple[float | None, float | None]:
-    """Normalize gain/loss to percent grade for :func:`elevation_factor`."""
+    """Normalize gain/loss to percent grade for the Maurer grade factors."""
     if grade_input == "percent":
         return gain, loss
     up_run, down_run = allocate_grade_runs_m(

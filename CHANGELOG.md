@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.7] - 2026-12-23
+
+- **Course grade conversion** — feet/meters gain and loss convert to climb and
+  descent grades, then Maurer factors are weighted by those shares of the course.
+  A net-uphill course (e.g. 400 ft / 150 ft) is harder than the reverse
+  net-downhill course, 400 ft / 1 ft stays continuous with 400 ft / 0 ft, and
+  equal gain and loss (e.g. 400 ft / 400 ft) is still faster than flat because
+  uphill cost and downhill credit are not equal. Optional `uphill_distance_m` /
+  `downhill_distance_m` override the run lengths when they are known.
+  `grade_input="percent"` keeps the course-level Maurer product.
+  Standardization multiplies by `1 / f_hill`.
+
 ## [0.1.6] - 2026-12-23
 
 - **Course grade direction** — standardization now applies the reciprocal of the
@@ -163,6 +175,7 @@ Initial release.
 - `nrcd.data` — Zenodo CSV helpers (`pip install "nrcd[data]"`)
 - Examples, docs, and tests
 
+[0.1.7]: https://github.com/National-Running-Club-Database/nrcd/releases/tag/v0.1.7
 [0.1.6]: https://github.com/National-Running-Club-Database/nrcd/releases/tag/v0.1.6
 [0.1.5]: https://github.com/National-Running-Club-Database/nrcd/releases/tag/v0.1.5
 [0.1.4]: https://github.com/National-Running-Club-Database/nrcd/releases/tag/v0.1.4

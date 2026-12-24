@@ -51,10 +51,9 @@ def test_grade_feet_to_percent():
     assert gain == pytest.approx(1.524)
     assert loss == pytest.approx(1.524)
     g, l = resolve_grade_percent(400, 400, grade_input="feet", course_distance_m=8000)
-    # Rolling course: 400 ft up and 400 ft down split the 8000 m run in half.
+    # Rolling 400/400 splits the 8000 m run in half.
     assert g == pytest.approx(3.048)
     assert l == pytest.approx(3.048)
-    assert elevation_factor(g, l) == elevation_factor(3.048, 3.048)
 
 
 def test_explicit_uphill_distance_sets_grade():
@@ -73,7 +72,6 @@ def test_grade_meters_to_percent():
     g, l = resolve_grade_percent(120, 120, grade_input="m", course_distance_m=8000)
     assert g == pytest.approx(3.0)
     assert l == pytest.approx(3.0)
-    assert elevation_factor(g, l) == elevation_factor(3.0, 3.0)
 
 
 def test_xc_length_then_target_riegel():

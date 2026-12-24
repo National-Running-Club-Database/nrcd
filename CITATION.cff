@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "nrcd: NRCD performance standardization library"
 message: "If you use this software or the NRCD standardization formulas, please cite the paper. If you use the Zenodo dataset, please also cite the dataset."
 type: software
-version: 0.1.6
+version: 0.1.7
 date-released: 2026-12-23
 license: MIT
 repository-code: "https://github.com/National-Running-Club-Database/nrcd"

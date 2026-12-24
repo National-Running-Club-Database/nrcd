@@ -6,8 +6,14 @@ import math
 import warnings
 
 from nrcd.standardize.config import StandardizeConfig
-from nrcd.standardize.factors import elevation_factor
-from nrcd.standardize.units import GradeInput, resolve_grade_percent
+from nrcd.standardize.factors import elevation_factor, weighted_elevation_factor
+from nrcd.standardize.units import (
+    GradeInput,
+    allocate_grade_runs_m,
+    grade_percent_from_feet,
+    grade_percent_from_meters,
+    resolve_grade_percent,
+)
 
 
 def warn_one_sided_course_grade(
@@ -69,13 +75,20 @@ def course_grade_factor(
 ) -> float:
     """Standardization multiplier for course grade (1.0 when gain/loss omitted).
 
-    Same value as :func:`elevation_factor` after converting gain/loss to percent
-    grade. Equal gain and loss (e.g. 20 ft / 20 ft) yields a factor ``< 1``, so
-    the adjusted time is faster.
+    ``grade_input="percent"`` uses the course-level Maurer product
+    ``gain_base^g × loss_base^l``. Feet and meters split the measured course
+    into climb and descent runs, convert each side to grade percent, and
+    weight the Maurer factors by those shares:
 
-    Feet/meters gain and loss on a rolling course are converted with climb and
-    descent shares of the measured length (or explicit ``uphill_distance_m`` /
-    ``downhill_distance_m``), not diluted across the whole course.
+    ``f_hill = (d_up/d)·gain_base^g + (d_down/d)·loss_base^l + d_flat/d``
+
+    The pipelines apply ``1 / f_hill``. Equal gain and loss (e.g. 400 ft /
+    400 ft) still yields a factor ``< 1``, so the adjusted time is faster than
+    flat, because uphill cost and downhill credit are not equal. Net uphill is
+    harder than flat; net downhill is faster than flat.
+
+    Optional ``uphill_distance_m`` / ``downhill_distance_m`` set the climb and
+    descent run lengths when they are known. Any remaining length is flat.
     """
     if elevation_gain is None and elevation_loss is None:
         return 1.0
@@ -86,19 +99,43 @@ def course_grade_factor(
             f"invalid course_distance_m {course_distance_m!r}: must be a positive finite distance"
         )
     cfg = config or StandardizeConfig()
-    gain_pct, loss_pct = resolve_grade_percent(
+    if grade_input == "percent":
+        gain_pct, loss_pct = resolve_grade_percent(
+            elevation_gain,
+            elevation_loss,
+            grade_input=grade_input,
+            course_distance_m=course_distance_m,
+        )
+        if gain_pct is None and loss_pct is None:
+            return 1.0
+        return elevation_factor(
+            gain_pct,
+            loss_pct,
+            gain_base=cfg.elevation_gain_base,
+            loss_base=cfg.elevation_loss_base,
+        )
+    up_run, down_run = allocate_grade_runs_m(
         elevation_gain,
         elevation_loss,
-        grade_input=grade_input,
-        course_distance_m=course_distance_m,
+        course_distance_m,
         uphill_distance_m=uphill_distance_m,
         downhill_distance_m=downhill_distance_m,
     )
+    if grade_input == "m":
+        gain_pct, _ = grade_percent_from_meters(elevation_gain, None, up_run)
+        _, loss_pct = grade_percent_from_meters(None, elevation_loss, down_run)
+    else:
+        gain_pct, _ = grade_percent_from_feet(elevation_gain, None, up_run)
+        _, loss_pct = grade_percent_from_feet(None, elevation_loss, down_run)
     if gain_pct is None and loss_pct is None:
         return 1.0
-    return elevation_factor(
+    up_frac = 0.0 if up_run is None else up_run / course_distance_m
+    down_frac = 0.0 if down_run is None else down_run / course_distance_m
+    return weighted_elevation_factor(
         gain_pct,
         loss_pct,
+        uphill_fraction=up_frac,
+        downhill_fraction=down_frac,
         gain_base=cfg.elevation_gain_base,
         loss_base=cfg.elevation_loss_base,
     )
@@ -118,8 +155,9 @@ def apply_course_grade_factor(
 ) -> float:
     """Apply the course-grade standardization factor (XC and road).
 
-    Hilly courses produce a **faster** adjusted time, matching weather and
-    altitude corrections (harder conditions → faster std).
+    A course that is harder than flat produces a **faster** adjusted time,
+    matching weather and altitude corrections. Net downhill is easier than
+    flat, so the standardized time is slower.
     """
     if not math.isfinite(time_sec):
         return time_sec

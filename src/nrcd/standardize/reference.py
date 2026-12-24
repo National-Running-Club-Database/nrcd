@@ -165,8 +165,9 @@ PARAMETER_SPECS: tuple[ParameterSpec, ...] = (
         "How to interpret elevation_gain / elevation_loss. Default feet.",
         ("xc", "road"),
         "feet or m requires course_distance_m (or actual XC / event distance). "
-        "Rolling courses split that length by gain vs loss unless uphill_distance_m / "
-        "downhill_distance_m are set.",
+        "A rolling course splits that length by gain vs loss unless "
+        "uphill_distance_m / downhill_distance_m are set. Maurer factors are "
+        "then weighted by the climb and descent shares.",
     ),
     ParameterSpec(
         "course_distance_m",
@@ -340,6 +341,8 @@ OPTIONAL (step skipped if missing)
   actual_distance_m     XC measured length (defaults to reported).
   temperature, dew_point  Both needed for weather; default unit °F (temp_unit="C" ok).
   elevation_gain/loss   Course gain/loss in feet (XC + road); warns if only gain or only loss.
+                         Feet/meters split the course by gain vs loss, then weight
+                         Maurer 1.04^g and 0.9633^l by those shares. Std uses 1/f_hill.
   meet_altitude        Meet altitude (venue); default unit feet — not gain/loss.
   barometric_pressure    OpenWeather race-time pressure (hPa); only with meet_altitude (refines rho).
   lap_length_m, banked, venue_reference  Indoor/outdoor NCAA track venue.
@@ -363,8 +366,9 @@ StandardizeConfig coefficients
   riegel_b_women=1.08        Riegel exponent (women)
   xc_target_men_m=8000       Default men XC Riegel target (StandardizeConfig)
   xc_target_women_m=6000       Default women XC Riegel target (StandardizeConfig)
-  elevation_gain_base=1.04   Maurer uphill
-  elevation_loss_base=0.9633 Maurer downhill
+  elevation_gain_base=1.04   Maurer uphill, per 1% climb grade
+  elevation_loss_base=0.9633 Maurer downhill, per 1% descent grade
+                             Feet/meters: f_elev = 1 / weighted hill factor
   wind_max_mps=4.0           Wind clamp; linear scale from 2 m/s reference tables
   track_outdoor_reference_lap_m=400   Outdoor flat lap; indoor NCAA ref is banked/oversized
 

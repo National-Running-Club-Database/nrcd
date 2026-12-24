@@ -78,9 +78,9 @@ class RaceContext:
     grade_input: GradeInput = "feet"
     course_distance_m: float | None = None
     uphill_distance_m: float | None = None
-    """Optional climb distance for grade%; otherwise rolling courses split by gain vs loss."""
+    """Optional climb distance for grade%; otherwise a rolling course splits by gain vs loss."""
     downhill_distance_m: float | None = None
-    """Optional descent distance for grade%."""
+    """Optional descent distance for grade%; otherwise a rolling course splits by gain vs loss."""
 
     # --- optional: meet altitude (default ft; Peronnet). Distinct from course gain/loss. ---
     meet_altitude: float | None = None
